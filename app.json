@@ -40,7 +40,11 @@
         }
       ],
       "expo-sharing",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-status-bar",
+      "expo-video",
+      "expo-image",
+      "expo-asset"
     ],
     "extra": {
       "eas": {

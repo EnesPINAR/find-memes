@@ -71,7 +71,11 @@ export class MemesController {
   @Post('upload')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 25 * 1024 * 1024 },
+    }),
+  )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Yeni meme yükle (Görsel veya Video)' })
   @ApiBody({
@@ -88,7 +92,7 @@ export class MemesController {
   })
   @ApiResponse({ status: 201, description: 'Meme başarıyla yüklendi' })
   async upload(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: CreateMemeDto,
     @CurrentUser('id') userId: string,
   ) {

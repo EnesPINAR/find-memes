@@ -21,4 +21,20 @@ export class CreateMemeDto {
   })
   @IsOptional()
   aspectRatio?: number;
+
+  @ApiPropertyOptional({
+    example: 'https://images.unsplash.com/...',
+    description: 'Medya doğrudan URL olarak verilmişse',
+  })
+  @IsOptional()
+  @IsString()
+  mediaUrl?: string;
+
+  @ApiPropertyOptional({
+    example: 'IMAGE',
+    description: 'IMAGE veya VIDEO',
+  })
+  @IsOptional()
+  @IsString()
+  mediaType?: 'IMAGE' | 'VIDEO';
 }

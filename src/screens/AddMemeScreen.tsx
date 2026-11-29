@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,9 +11,12 @@ import {
   Alert,
   Image,
   useWindowDimensions,
+  ActivityIndicator,
+  Animated,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import {
   ArrowLeft,
   UploadCloud,
@@ -22,7 +25,6 @@ import {
   Camera,
   Trash2,
   RefreshCw,
-  Play,
   Plus,
   X,
   Link2,
@@ -41,6 +43,8 @@ import {
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { MemeItem } from '../types/meme';
+import { memesApi, resolveMediaUrl } from '../services/api';
+import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 interface AddMemeScreenProps {
   onBack: () => void;
@@ -54,8 +58,15 @@ interface SelectedMedia {
   uri: string;
   mediaType: 'image' | 'video';
   fileName?: string | null;
+  mimeType?: string | null;
   duration?: number | null;
+  width?: number;
+  fileSize?: number;
 }
+
+const MAX_VIDEO_DURATION_SECONDS = 60;
+const MAX_VIDEO_SIZE_MB = 25;
+const MAX_VIDEO_SIZE_BYTES = MAX_VIDEO_SIZE_MB * 1024 * 1024;
 
 type MediaSourceMode = 'device' | 'url';
 
@@ -85,6 +96,42 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     return cleanDefault ? [cleanDefault] : [];
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loadingDots, setLoadingDots] = useState('.');
+  const uploadPulseAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!isSubmitting) {
+      uploadPulseAnim.setValue(1);
+      setLoadingDots('.');
+      return;
+    }
+
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(uploadPulseAnim, {
+          toValue: 0.72,
+          duration: 550,
+          useNativeDriver: true,
+        }),
+        Animated.timing(uploadPulseAnim, {
+          toValue: 1,
+          duration: 550,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    pulseLoop.start();
+
+    const dotsTimer = setInterval(() => {
+      setLoadingDots((prev) => (prev === '.' ? '..' : prev === '..' ? '...' : '.'));
+    }, 400);
+
+    return () => {
+      pulseLoop.stop();
+      clearInterval(dotsTimer);
+    };
+  }, [isSubmitting, uploadPulseAnim]);
 
   useEffect(() => {
     const cleanDefault = defaultTag.replace(/^#+/, '').trim();
@@ -140,7 +187,11 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   const handleUrlChange = (val: string) => {
     setMediaUrl(val);
     setErrorMessage(null);
-    if (/\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(val.trim())) {
+    const trimmed = val.trim();
+    if (
+      extractYouTubeVideoId(trimmed) ||
+      /\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(trimmed)
+    ) {
       setUrlMediaType('video');
     }
   };
@@ -174,11 +225,35 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           (asset.mimeType && asset.mimeType.startsWith('video/')) ||
           /\.(mp4|mov|webm|mkv|avi)$/i.test(asset.uri);
 
+        if (isVideo) {
+          const durationSec =
+            asset.duration != null
+              ? asset.duration > 1000
+                ? asset.duration / 1000
+                : asset.duration
+              : 0;
+          if (durationSec > MAX_VIDEO_DURATION_SECONDS) {
+            showValidationError(
+              `Video süresi en fazla ${MAX_VIDEO_DURATION_SECONDS} saniye olabilir.`
+            );
+            return;
+          }
+          if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
+            showValidationError(
+              `Video boyutu en fazla ${MAX_VIDEO_SIZE_MB} MB olabilir.`
+            );
+            return;
+          }
+        }
+
         setSelectedMedia({
           uri: asset.uri,
           mediaType: isVideo ? 'video' : 'image',
           fileName: asset.fileName || (isVideo ? 'meme-video.mp4' : 'meme-foto.jpg'),
+          mimeType: asset.mimeType ?? null,
           duration: asset.duration,
+          width: asset.width,
+          fileSize: asset.fileSize,
         });
         setErrorMessage(null);
       }
@@ -205,11 +280,34 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         const isVideo = asset.type === 'video';
+        if (isVideo) {
+          const durationSec =
+            asset.duration != null
+              ? asset.duration > 1000
+                ? asset.duration / 1000
+                : asset.duration
+              : 0;
+          if (durationSec > MAX_VIDEO_DURATION_SECONDS) {
+            showValidationError(
+              `Video süresi en fazla ${MAX_VIDEO_DURATION_SECONDS} saniye olabilir.`
+            );
+            return;
+          }
+          if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
+            showValidationError(
+              `Video boyutu en fazla ${MAX_VIDEO_SIZE_MB} MB olabilir.`
+            );
+            return;
+          }
+        }
         setSelectedMedia({
           uri: asset.uri,
           mediaType: isVideo ? 'video' : 'image',
           fileName: asset.fileName || (isVideo ? 'kamera-video.mp4' : 'kamera-foto.jpg'),
+          mimeType: asset.mimeType ?? null,
           duration: asset.duration,
+          width: asset.width,
+          fileSize: asset.fileSize,
         });
         setErrorMessage(null);
       }
@@ -222,7 +320,8 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     addTagToState(tagToAdd);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isSubmitting) return;
     // 1. Validate Media (Device upload OR URL is required)
     const hasDeviceMedia = mediaMode === 'device' && selectedMedia !== null;
     const trimmedUrl = mediaUrl.trim();
@@ -279,11 +378,89 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     }
 
     setErrorMessage(null);
+    setIsSubmitting(true);
 
-    const newMeme: MemeItem = {
-      id: Date.now().toString(),
-      title: title.trim(),
-      imageUrl: effectiveMedia.uri,
+    const cleanTitle = title.trim();
+    let createdMemeId = '';
+    let resolvedImageUrl = effectiveMedia.uri;
+
+    try {
+      let res: any = null;
+      if (hasDeviceMedia && selectedMedia) {
+        let uploadUri = selectedMedia.uri;
+        let fileName =
+          selectedMedia.fileName ||
+          `meme-${Date.now()}.${selectedMedia.mediaType === 'video' ? 'mp4' : 'jpg'}`;
+        let mimeType =
+          selectedMedia.mimeType ||
+          (selectedMedia.mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
+
+        // Compress & resize device photos on mobile before uploading
+        if (selectedMedia.mediaType === 'image' && Platform.OS !== 'web') {
+          try {
+            const context = ImageManipulator.manipulate(selectedMedia.uri);
+            if (!selectedMedia.width || selectedMedia.width > 1080) {
+              context.resize({ width: 1080 });
+            }
+            const rendered = await context.renderAsync();
+            const saved = await rendered.saveAsync({
+              compress: 0.8,
+              format: SaveFormat.JPEG,
+            });
+            uploadUri = saved.uri;
+            fileName = `meme-${Date.now()}.jpg`;
+            mimeType = 'image/jpeg';
+            context.release();
+            rendered.release();
+          } catch (compErr) {
+            console.warn('Image compression skipped, using original:', compErr);
+          }
+        }
+
+        const formData = new FormData();
+        if (Platform.OS === 'web') {
+          const blob = await (await fetch(uploadUri)).blob();
+          formData.append('file', blob, fileName);
+        } else {
+          formData.append('file', {
+            uri: uploadUri,
+            name: fileName,
+            type: mimeType,
+          } as any);
+        }
+        formData.append('title', cleanTitle);
+        formData.append('tags', finalTags.join(','));
+        res = await memesApi.upload(formData);
+      } else if (effectiveMedia.uri) {
+        res = await memesApi.upload({
+          title: cleanTitle,
+          tags: finalTags.join(','),
+          mediaUrl: effectiveMedia.uri,
+          mediaType: effectiveMedia.mediaType === 'video' ? 'VIDEO' : 'IMAGE',
+        });
+      }
+
+      if (res && res.id) {
+        createdMemeId = res.id;
+      }
+      if (res && (res.imageUrl || res.mediaUrl)) {
+        resolvedImageUrl = resolveMediaUrl(res.imageUrl || res.mediaUrl);
+      }
+    } catch (apiErr: any) {
+      setIsSubmitting(false);
+      Alert.alert(
+        'Yükleme Hatası',
+        apiErr?.message || 'Meme sunucuya yüklenemedi. Lütfen internet ve sunucu bağlantınızı kontrol edin.'
+      );
+      return;
+    }
+
+    setIsSubmitting(false);
+
+    const pendingMemeItem: MemeItem = {
+      id: createdMemeId || `pending-${Date.now()}`,
+      title: cleanTitle,
+      imageUrl: resolvedImageUrl,
       mediaType: effectiveMedia.mediaType,
       tags: finalTags,
       uploaderNickname: currentUserNickname,
@@ -295,7 +472,18 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           : 'Kullanıcı tarafından eklendi.',
     };
 
-    onAddMeme(newMeme);
+    Alert.alert(
+      'Meme Onaya Gönderildi! ⏳🎉',
+      `"${cleanTitle}" başlıklı meme moderatör onayına iletildi. Onaylandıktan sonra keşfet ve arama sonuçlarında yayınlanacaktır.`,
+      [
+        {
+          text: 'Tamam',
+          onPress: () => {
+            onAddMeme(pendingMemeItem);
+          },
+        },
+      ]
+    );
   };
 
   const formatDuration = (ms?: number | null) => {
@@ -394,20 +582,8 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
                   shadowOffset={5}
                   contentStyle={styles.mediaPreviewCard}
                 >
-                  {selectedMedia.mediaType === 'video' && Platform.OS === 'web' ? (
-                    React.createElement('video', {
-                      src: selectedMedia.uri,
-                      style: {
-                        width: '100%',
-                        height: 220,
-                        objectFit: 'cover',
-                        backgroundColor: '#000',
-                      },
-                      controls: true,
-                      loop: true,
-                      muted: true,
-                      playsInline: true,
-                    })
+                  {selectedMedia.mediaType === 'video' ? (
+                    <VideoPreviewPlayer uri={selectedMedia.uri} height={220} />
                   ) : (
                     <View style={styles.previewImageContainer}>
                       <Image
@@ -415,18 +591,6 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
                         style={styles.previewImage}
                         resizeMode="cover"
                       />
-                      {selectedMedia.mediaType === 'video' && (
-                        <View style={styles.videoCenterOverlay}>
-                          <View style={styles.videoPlayCircle}>
-                            <Play
-                              size={28}
-                              color="#000000"
-                              fill="#FFE600"
-                              strokeWidth={2.5}
-                            />
-                          </View>
-                        </View>
-                      )}
                     </View>
                   )}
 
@@ -594,7 +758,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
                       style={styles.tagFieldInput}
                       placeholder={
                         urlMediaType === 'video'
-                          ? 'https://.../meme-video.mp4'
+                          ? 'YouTube linki veya .mp4 video URL’si'
                           : 'https://.../meme-gorsel.jpg'
                       }
                       placeholderTextColor="#888888"
@@ -617,20 +781,8 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
 
                 {/^https?:\/\/.+/i.test(mediaUrl.trim()) && (
                   <View style={styles.urlPreviewBox}>
-                    {urlMediaType === 'video' && Platform.OS === 'web' ? (
-                      React.createElement('video', {
-                        src: mediaUrl.trim(),
-                        style: {
-                          width: '100%',
-                          height: 175,
-                          objectFit: 'cover',
-                          backgroundColor: '#000',
-                        },
-                        controls: true,
-                        loop: true,
-                        muted: true,
-                        playsInline: true,
-                      })
+                    {urlMediaType === 'video' ? (
+                      <VideoPreviewPlayer uri={mediaUrl.trim()} height={175} />
                     ) : (
                       <Image
                         source={{ uri: mediaUrl.trim() }}
@@ -775,15 +927,23 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
 
           {/* 4. Submit Button */}
           <View style={styles.submitRow}>
-            <CartoonButton
-              label="Meme'i Yayımla!"
-              onPress={handleSubmit}
-              bgColor={CARTOON_COLORS.green}
-              icon={<UploadCloud size={22} color="#000000" strokeWidth={2.5} />}
-              style={styles.fullWidthBtn}
-              borderRadius={22}
-              shadowSize={5}
-            />
+            <Animated.View style={{ width: '100%', opacity: uploadPulseAnim }}>
+              <CartoonButton
+                label={isSubmitting ? `Yükleniyor${loadingDots}` : "Meme'i Yayımla!"}
+                onPress={handleSubmit}
+                bgColor={isSubmitting ? CARTOON_COLORS.yellow : CARTOON_COLORS.green}
+                icon={
+                  isSubmitting ? (
+                    <ActivityIndicator size="small" color="#000000" />
+                  ) : (
+                    <UploadCloud size={22} color="#000000" strokeWidth={2.5} />
+                  )
+                }
+                style={styles.fullWidthBtn}
+                borderRadius={22}
+                shadowSize={5}
+              />
+            </Animated.View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -56,6 +56,7 @@ interface AuthScreenProps {
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<AuthTab>('login');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Page ScrollView scrollEnabled flag (locked during tabspicker drag to prevent vertical scroll - exactly like ProfileScreen)
   const [pageScrollEnabled, setPageScrollEnabled] = useState(true);
@@ -68,7 +69,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   const [segmentsWidth, setSegmentsWidth] = useState(0);
   const segmentsWidthRef = useRef(0);
 
-  const switchTab = (nextTab: AuthTab) => {
+  const switchTab = useCallback((nextTab: AuthTab) => {
     const targetIdx = TAB_ORDER.indexOf(nextTab);
     if (targetIdx === -1) return;
     activeTabRef.current = nextTab;
@@ -82,7 +83,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
       friction: 8,
       tension: 80,
     }).start();
-  };
+  }, [tabAnim]);
 
   // Dragging finger along the SwiftUI TabsPickerStyle segmented bar with vertical scroll lock
   const pickerPanResponder = useMemo(
@@ -134,7 +135,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
           switchTab(TAB_ORDER[currentIdx]);
         },
       }),
-    []
+    [switchTab, tabAnim]
   );
 
   // Login form states
@@ -152,7 +153,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
 
   // Status states
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleLogin = async () => {
     if (!identifier.trim() || !password.trim()) {

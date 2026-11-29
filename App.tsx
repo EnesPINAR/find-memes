@@ -3,6 +3,17 @@ import { View, StyleSheet, Alert, ActivityIndicator, Platform } from 'react-nati
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { Asset } from 'expo-asset';
+import { NavigationContainer, createNavigationContainerRef, DefaultTheme } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { enableScreens } from 'react-native-screens';
+
+const navTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    background: '#FFFFFF',
+  },
+};
 
 import { IOSContainer } from './src/components/IOSContainer';
 import { SearchHomeScreen } from './src/screens/SearchHomeScreen';
@@ -12,19 +23,30 @@ import { ExploreScreen } from './src/screens/ExploreScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { AdminManagementScreen } from './src/screens/AdminManagementScreen';
+import { MemeDetectiveScreen } from './src/screens/MemeDetectiveScreen';
+import { MemeDetectiveDetailScreen } from './src/screens/MemeDetectiveDetailScreen';
 import { TabType } from './src/components/BottomNavBar';
 import { MemeItem } from './src/types/meme';
+import { MemeRequestItem } from './src/types/memeRequest';
 import { MOCK_MEMES } from './src/data/mockMemes';
-import { authApi, getStoredToken, UserProfile } from './src/services/api';
+import { authApi, memesApi, usersApi, getStoredToken, UserProfile } from './src/services/api';
 
-type CurrentScreen =
-  | 'search_home'
-  | 'search_results'
-  | 'add_meme'
-  | 'explore'
-  | 'profile'
-  | 'auth'
-  | 'admin_management';
+enableScreens(true);
+
+export type RootStackParamList = {
+  SearchHome: undefined;
+  SearchResults: { query: string };
+  AddMeme: { defaultTag?: string } | undefined;
+  Explore: undefined;
+  Profile: undefined;
+  Auth: undefined;
+  AdminManagement: undefined;
+  MemeDetective: undefined;
+  MemeDetectiveDetail: { request: MemeRequestItem };
+};
+
+export const navigationRef = createNavigationContainerRef<RootStackParamList>();
+const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
   // Load static latin-ext (Turkish supported) Baloo 2 TTFs for iOS, Android, and Web
@@ -82,14 +104,20 @@ export default function App() {
   // Auth & Session State
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-
-  // App Navigation & Search State
-  const [currentScreen, setCurrentScreen] = useState<CurrentScreen>('search_home');
-  const [previousScreen, setPreviousScreen] = useState<CurrentScreen>('search_home');
   const [searchQuery, setSearchQuery] = useState('Ornek arama');
   const [activeDefaultTag, setActiveDefaultTag] = useState('');
   const [userNickname, setUserNickname] = useState('enes');
-  const [savedMemeIds, setSavedMemeIds] = useState<string[]>(['1', '3', '6', '10']);
+  const [savedMemeIds, setSavedMemeIds] = useState<string[]>([]);
+
+  const loadSavedMemeIds = async () => {
+    try {
+      const saved = await usersApi.getSavedMemes();
+      const items = Array.isArray(saved) ? saved : (saved as any)?.data || [];
+      setSavedMemeIds(items.map((m: any) => m.id));
+    } catch {
+      // keep empty for new/guest user
+    }
+  };
 
   // Initial Auth Check: load token and fetch user profile from live backend
   useEffect(() => {
@@ -101,6 +129,7 @@ export default function App() {
           if (profile) {
             setCurrentUser(profile);
             setUserNickname(profile.username);
+            loadSavedMemeIds();
           }
         }
       } catch {
@@ -116,11 +145,16 @@ export default function App() {
   const handleAuthSuccess = (user: UserProfile) => {
     setCurrentUser(user);
     setUserNickname(user.username);
+    loadSavedMemeIds();
     if (user.role === 'ADMIN') {
-      setCurrentScreen('admin_management');
+      if (navigationRef.isReady()) {
+        navigationRef.reset({ index: 0, routes: [{ name: 'AdminManagement' }] });
+      }
       Alert.alert('Yönetici Girişi Yapıldı 🛡️', `${user.displayName} olarak giriş yapıldı. Meme Yönetim Paneli açıldı.`);
     } else {
-      setCurrentScreen('profile');
+      if (navigationRef.isReady()) {
+        navigationRef.reset({ index: 0, routes: [{ name: 'SearchHome' }] });
+      }
       Alert.alert('Hoş Geldin! 🎉', `${user.displayName} olarak başarıyla giriş yapıldı.`);
     }
   };
@@ -131,22 +165,29 @@ export default function App() {
     } finally {
       setCurrentUser(null);
       setUserNickname('');
-      setCurrentScreen('auth');
+      setSavedMemeIds([]);
       Alert.alert('Çıkış Yapıldı 👋', 'Hesabınızdan güvenli bir şekilde çıkış yapıldı.');
     }
   };
 
-  const handleToggleSaveMeme = (memeId: string) => {
+  const handleToggleSaveMeme = async (memeId: string) => {
     setSavedMemeIds((prev) =>
       prev.includes(memeId)
         ? prev.filter((id) => id !== memeId)
         : [memeId, ...prev]
     );
+    try {
+      await memesApi.toggleSave(memeId);
+    } catch (err) {
+      console.warn('Toggle save failed:', err);
+    }
   };
 
   const handleStartSearch = (query: string) => {
     setSearchQuery(query);
-    setCurrentScreen('search_results');
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('SearchResults', { query });
+    }
   };
 
   const handleOpenAddMeme = (tag?: string) => {
@@ -155,19 +196,29 @@ export default function App() {
         'Yönetici Hesabı 🛡️',
         'Yönetici hesapları yeni meme ekleyemez. Meme yönetim ekranına yönlendiriliyorsunuz.'
       );
-      setCurrentScreen('admin_management');
+      if (navigationRef.isReady()) {
+        navigationRef.navigate('AdminManagement');
+      }
       return;
     }
-    if (currentScreen !== 'add_meme') {
-      setPreviousScreen(currentScreen);
+    const targetTag = tag !== undefined ? tag : '';
+    setActiveDefaultTag(targetTag);
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('AddMeme', { defaultTag: targetTag });
     }
-    setActiveDefaultTag(tag !== undefined ? tag : currentScreen === 'search_results' ? searchQuery : '');
-    setCurrentScreen('add_meme');
+  };
+
+  const handleOpenMemeDetective = () => {
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('MemeDetective');
+    }
   };
 
   const handleTabPress = (tab: TabType) => {
+    if (!navigationRef.isReady()) return;
+
     if (tab === 'search') {
-      setCurrentScreen('search_home');
+      navigationRef.navigate('SearchHome');
     } else if (tab === 'add') {
       if (!currentUser) {
         Alert.alert(
@@ -175,33 +226,35 @@ export default function App() {
           'Yeni bir meme yüklemek için lütfen önce hesabınıza giriş yapın.',
           [
             { text: 'Vazgeç', style: 'cancel' },
-            { text: 'Giriş Yap', onPress: () => setCurrentScreen('auth') },
+            { text: 'Giriş Yap', onPress: () => navigationRef.navigate('Auth') },
           ]
         );
         return;
       }
       if (currentUser.role === 'ADMIN') {
-        setCurrentScreen('admin_management');
+        navigationRef.navigate('AdminManagement');
         return;
       }
       handleOpenAddMeme();
     } else if (tab === 'admin_manage') {
-      setCurrentScreen('admin_management');
+      navigationRef.navigate('AdminManagement');
     } else if (tab === 'explore') {
-      setCurrentScreen('explore');
+      navigationRef.navigate('Explore');
     } else if (tab === 'profile') {
       if (!currentUser) {
-        setCurrentScreen('auth');
+        navigationRef.navigate('Auth');
       } else {
-        setCurrentScreen('profile');
+        navigationRef.navigate('Profile');
       }
     }
   };
 
   const handleAddNewMeme = (meme: MemeItem) => {
-    MOCK_MEMES.unshift(meme);
+    // Note: Do NOT add to MOCK_MEMES yet; newly added memes are PENDING moderation until approved by admin!
     setSearchQuery(meme.tags[0] || meme.title);
-    setCurrentScreen('profile');
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('Profile');
+    }
   };
 
   if ((!fontsLoaded && !fontError) || !assetsLoaded || isCheckingAuth) {
@@ -227,61 +280,134 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <IOSContainer>
-        <View style={styles.container}>
-          {currentScreen === 'search_home' ? (
-            <SearchHomeScreen
-              onSearch={handleStartSearch}
-              onTabPress={handleTabPress}
-              isAdmin={currentUser?.role === 'ADMIN'}
-            />
-          ) : currentScreen === 'admin_management' ? (
-            <AdminManagementScreen
-              onBackToHome={() => setCurrentScreen('search_home')}
-              onTabPress={handleTabPress}
-            />
-          ) : currentScreen === 'add_meme' ? (
-            <AddMemeScreen
-              onBack={() => setCurrentScreen(previousScreen)}
-              onAddMeme={handleAddNewMeme}
-              onTabPress={handleTabPress}
-              defaultTag={activeDefaultTag}
-              currentUserNickname={userNickname}
-            />
-          ) : currentScreen === 'explore' ? (
-            <ExploreScreen
-              onBackToHome={() => setCurrentScreen('search_home')}
-              onSearchTagOrQuery={handleStartSearch}
-              onOpenAddMeme={handleOpenAddMeme}
-              onTabPress={handleTabPress}
-              savedMemeIds={savedMemeIds}
-              onToggleSaveMeme={handleToggleSaveMeme}
-              isAdmin={currentUser?.role === 'ADMIN'}
-            />
-          ) : currentScreen === 'profile' ? (
-            <ProfileScreen
-              onBackToHome={() => setCurrentScreen('search_home')}
-              onSearchTagOrQuery={handleStartSearch}
-              onOpenAddMeme={handleOpenAddMeme}
-              onTabPress={handleTabPress}
-              userNickname={userNickname}
-              onUpdateNickname={setUserNickname}
-              savedMemeIds={savedMemeIds}
-              onToggleSaveMeme={handleToggleSaveMeme}
-              onLogout={handleLogout}
-              currentUser={currentUser}
-            />
-          ) : (
-            <SearchResultsScreen
-              initialQuery={searchQuery}
-              onBackToHome={() => setCurrentScreen('search_home')}
-              onOpenAddMeme={handleOpenAddMeme}
-              onTabPress={handleTabPress}
-              savedMemeIds={savedMemeIds}
-              onToggleSaveMeme={handleToggleSaveMeme}
-              isAdmin={currentUser?.role === 'ADMIN'}
-            />
-          )}
-        </View>
+        <NavigationContainer ref={navigationRef} theme={navTheme}>
+          <Stack.Navigator
+            initialRouteName="SearchHome"
+            screenOptions={{
+              headerShown: false,
+              animation: 'ios_from_right',
+              gestureEnabled: true,
+              fullScreenGestureEnabled: false,
+              contentStyle: { backgroundColor: '#FFFFFF' },
+            }}
+          >
+            <Stack.Screen name="SearchHome">
+              {(props) => (
+                <SearchHomeScreen
+                  onSearch={(q) => {
+                    setSearchQuery(q);
+                    props.navigation.navigate('SearchResults', { query: q });
+                  }}
+                  onTabPress={handleTabPress}
+                  isAdmin={currentUser?.role === 'ADMIN'}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="SearchResults">
+              {(props) => (
+                <SearchResultsScreen
+                  initialQuery={props.route.params?.query || searchQuery}
+                  onBackToHome={() => props.navigation.goBack()}
+                  onOpenAddMeme={(tag) => handleOpenAddMeme(tag)}
+                  onTabPress={handleTabPress}
+                  onOpenMemeDetective={handleOpenMemeDetective}
+                  savedMemeIds={savedMemeIds}
+                  onToggleSaveMeme={handleToggleSaveMeme}
+                  isAdmin={currentUser?.role === 'ADMIN'}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="Explore">
+              {(props) => (
+                <ExploreScreen
+                  onBackToHome={() => props.navigation.goBack()}
+                  onSearchTagOrQuery={(q) => {
+                    setSearchQuery(q);
+                    props.navigation.navigate('SearchResults', { query: q });
+                  }}
+                  onOpenAddMeme={(tag) => handleOpenAddMeme(tag)}
+                  onTabPress={handleTabPress}
+                  onOpenMemeDetective={handleOpenMemeDetective}
+                  savedMemeIds={savedMemeIds}
+                  onToggleSaveMeme={handleToggleSaveMeme}
+                  isAdmin={currentUser?.role === 'ADMIN'}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="AddMeme">
+              {(props) => (
+                <AddMemeScreen
+                  onBack={() => props.navigation.goBack()}
+                  onAddMeme={handleAddNewMeme}
+                  onTabPress={handleTabPress}
+                  defaultTag={props.route.params?.defaultTag ?? activeDefaultTag}
+                  currentUserNickname={userNickname}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="Profile">
+              {(props) => (
+                <ProfileScreen
+                  onBackToHome={() => props.navigation.goBack()}
+                  onSearchTagOrQuery={(q) => {
+                    setSearchQuery(q);
+                    props.navigation.navigate('SearchResults', { query: q });
+                  }}
+                  onOpenAddMeme={(tag) => handleOpenAddMeme(tag)}
+                  onTabPress={handleTabPress}
+                  userNickname={userNickname}
+                  onUpdateNickname={setUserNickname}
+                  savedMemeIds={savedMemeIds}
+                  onToggleSaveMeme={handleToggleSaveMeme}
+                  onLogout={handleLogout}
+                  currentUser={currentUser}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="MemeDetective">
+              {(props) => (
+                <MemeDetectiveScreen
+                  onBackToHome={() => props.navigation.goBack()}
+                  onTabPress={handleTabPress}
+                  currentUser={currentUser}
+                  isAdmin={currentUser?.role === 'ADMIN'}
+                  onOpenDetail={(req) => {
+                    props.navigation.navigate('MemeDetectiveDetail', { request: req });
+                  }}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="MemeDetectiveDetail">
+              {(props) => (
+                <MemeDetectiveDetailScreen
+                  request={props.route.params.request}
+                  currentUser={currentUser}
+                  isAdmin={currentUser?.role === 'ADMIN'}
+                  onBack={() => props.navigation.goBack()}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="AdminManagement">
+              {(props) => (
+                <AdminManagementScreen
+                  onBackToHome={() => props.navigation.goBack()}
+                  onTabPress={handleTabPress}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="Auth">
+              {() => <AuthScreen onAuthSuccess={handleAuthSuccess} />}
+            </Stack.Screen>
+          </Stack.Navigator>
+        </NavigationContainer>
       </IOSContainer>
     </SafeAreaProvider>
   );

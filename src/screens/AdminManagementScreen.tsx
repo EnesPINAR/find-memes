@@ -5,7 +5,6 @@ import {
   TextInput,
   StyleSheet,
   ScrollView,
-  Image,
   Pressable,
   ActivityIndicator,
   Alert,
@@ -17,6 +16,8 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { Image as ExpoImage } from 'expo-image';
 import {
   ShieldAlert,
   Flag,
@@ -30,6 +31,7 @@ import {
   Edit3,
   X,
   Plus,
+  Play,
 } from 'lucide-react-native';
 
 import {
@@ -45,7 +47,10 @@ import {
   AdminSuggestedTag,
   AdminReport,
   AdminStats,
+  AdminPendingMeme,
+  resolveMediaUrl,
 } from '../services/api';
+import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 type AdminTab = 'upload_requests' | 'delete_requests' | 'suggested_tags' | 'reports';
 
@@ -60,37 +65,6 @@ interface AdminManagementScreenProps {
   onBackToHome: () => void;
   onTabPress: (tab: TabType) => void;
 }
-
-// Sample prepared upload requests for Tab 1
-interface MockUploadRequest {
-  id: string;
-  title: string;
-  uploaderName: string;
-  tags: string[];
-  imageUrl: string;
-  submittedAt: string;
-}
-
-const PREPARED_UPLOAD_REQUESTS: MockUploadRequest[] = [
-  {
-    id: 'req-1',
-    title: 'Pazartesi Kahvesi Olmadan Asla',
-    uploaderName: 'enes',
-    tags: ['kahve', 'pazartesi', 'ofis', 'komik'],
-    imageUrl:
-      'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=600&h=600&auto=format&fit=crop&q=80',
-    submittedAt: 'Bugün, 22:45',
-  },
-  {
-    id: 'req-2',
-    title: 'Prod Ortamında Hotfix Atınca Ben',
-    uploaderName: 'dev_mehmet',
-    tags: ['yazılımcı', 'hotfix', 'prod', 'stres'],
-    imageUrl:
-      'https://images.unsplash.com/photo-1531482615713-2afd69097998?w=600&h=480&auto=format&fit=crop&q=80',
-    submittedAt: 'Bugün, 21:10',
-  },
-];
 
 const DISMISS_REASON_OPTIONS = [
   'Telif Hakkı İhlali Yok / Telif Bildirimi Geçersiz',
@@ -122,17 +96,74 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [deleteRequests, setDeleteRequests] = useState<AdminDeleteRequest[]>([]);
   const [suggestedTags, setSuggestedTags] = useState<AdminSuggestedTag[]>([]);
   const [reports, setReports] = useState<AdminReport[]>([]);
-  const [mockUploads, setMockUploads] = useState<MockUploadRequest[]>(PREPARED_UPLOAD_REQUESTS);
+  const [pendingUploads, setPendingUploads] = useState<AdminPendingMeme[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
 
   // Fullscreen Viewer State
-  const [fullscreenMedia, setFullscreenMedia] = useState<{ url: string; title: string } | null>(null);
+  const [fullscreenMedia, setFullscreenMedia] = useState<{
+    url: string;
+    title: string;
+    isVideo?: boolean;
+  } | null>(null);
+
+  const isVideoMedia = (url?: string, mediaType?: string) => {
+    if (mediaType && mediaType.toLowerCase() === 'video') return true;
+    if (!url) return false;
+    return Boolean(extractYouTubeVideoId(url)) || /\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(url);
+  };
+
+  const renderMediaThumbnail = (url: string, mediaType?: string, thumbnailUrl?: string | null) => {
+    const resolved = resolveMediaUrl(url);
+    const resolvedThumb = thumbnailUrl ? resolveMediaUrl(thumbnailUrl) : '';
+    if (isVideoMedia(resolved, mediaType)) {
+      const ytId = extractYouTubeVideoId(resolved);
+      const posterUri = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : resolvedThumb;
+      return (
+        <View style={[styles.thumbnail, { backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' }]}>
+          {posterUri ? (
+            <ExpoImage
+              source={{ uri: posterUri }}
+              style={styles.thumbnail}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+            />
+          ) : null}
+          <View
+            style={{
+              position: 'absolute',
+              width: 34,
+              height: 34,
+              borderRadius: 17,
+              backgroundColor: CARTOON_COLORS.yellow,
+              borderWidth: 2.5,
+              borderColor: '#000000',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingLeft: 2,
+            }}
+          >
+            <Play size={16} color="#000000" fill={CARTOON_COLORS.yellow} strokeWidth={2.5} />
+          </View>
+        </View>
+      );
+    }
+    return (
+      <ExpoImage
+        source={{ uri: resolvedThumb || resolved }}
+        style={styles.thumbnail}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={150}
+      />
+    );
+  };
 
   // Edit Upload Request State (Tab 1)
-  const [editingUpload, setEditingUpload] = useState<MockUploadRequest | null>(null);
+  const [editingUpload, setEditingUpload] = useState<AdminPendingMeme | null>(null);
   const [editUploadTitle, setEditUploadTitle] = useState('');
   const [editUploadTags, setEditUploadTags] = useState<string[]>([]);
   const [newUploadTagInput, setNewUploadTagInput] = useState('');
@@ -222,14 +253,32 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   // Load Data
   const loadAdminData = useCallback(async () => {
     try {
-      const [statsData, deleteData, tagsData, reportsData] = await Promise.all([
+      const [statsData, pendingData, deleteData, tagsData, reportsData] = await Promise.all([
         adminApi.getStats().catch(() => null),
+        adminApi.getPendingMemes().catch(() => []),
         adminApi.getDeleteRequests('PENDING').catch(() => []),
         adminApi.getSuggestedTags('PENDING').catch(() => []),
         adminApi.getReports('PENDING').catch(() => []),
       ]);
 
       if (statsData) setStats(statsData);
+      const formattedPending: AdminPendingMeme[] = (pendingData || []).map((item) => {
+        let formattedDate = item.submittedAt;
+        if (item.submittedAt && !Number.isNaN(Date.parse(item.submittedAt))) {
+          formattedDate = new Date(item.submittedAt).toLocaleString('tr-TR', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        }
+        return {
+          ...item,
+          imageUrl: resolveMediaUrl(item.imageUrl),
+          submittedAt: formattedDate,
+        };
+      });
+      setPendingUploads(formattedPending);
       setDeleteRequests(deleteData || []);
       setSuggestedTags(tagsData || []);
       setReports(reportsData || []);
@@ -245,6 +294,12 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     loadAdminData();
   }, [loadAdminData]);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadAdminData();
+    }, [loadAdminData])
+  );
+
   const onRefresh = () => {
     setIsRefreshing(true);
     loadAdminData();
@@ -252,7 +307,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
 
   // ==================== TAB 1 ACTIONS (UPLOAD REQUESTS) ====================
 
-  const handleOpenEditUpload = (item: MockUploadRequest) => {
+  const handleOpenEditUpload = (item: AdminPendingMeme) => {
     setEditingUpload(item);
     setEditUploadTitle(item.title);
     setEditUploadTags([...item.tags]);
@@ -272,60 +327,90 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     setNewUploadTagInput('');
   };
 
-  const handleSaveUploadEdit = (autoApprove: boolean = false) => {
+  const handleSaveUploadEdit = async (autoApprove: boolean = false) => {
     if (!editingUpload) return;
     if (!editUploadTitle.trim()) {
       Alert.alert('Uyarı', 'Lütfen meme için bir başlık girin.');
       return;
     }
 
-    const updatedList = mockUploads.map((item) => {
-      if (item.id === editingUpload.id) {
-        return {
-          ...item,
-          title: editUploadTitle.trim(),
+    const cleanTitle = editUploadTitle.trim();
+    setActionInProgressId(editingUpload.id);
+    try {
+      if (autoApprove) {
+        await adminApi.approvePendingMeme(editingUpload.id, {
+          title: cleanTitle,
           tags: editUploadTags,
-        };
+        });
+        setPendingUploads((prev) => prev.filter((item) => item.id !== editingUpload.id));
+        setEditingUpload(null);
+        Alert.alert(
+          'Onaylandı ve Yayına Alındı! 🚀',
+          `"${cleanTitle}" güncellendi ve yayına alındı.`
+        );
+        loadAdminData();
+      } else {
+        await adminApi.updateMeme(editingUpload.id, {
+          title: cleanTitle,
+          tags: editUploadTags,
+        });
+        setPendingUploads((prev) =>
+          prev.map((item) =>
+            item.id === editingUpload.id
+              ? { ...item, title: cleanTitle, tags: editUploadTags }
+              : item
+          )
+        );
+        setEditingUpload(null);
+        Alert.alert('Kaydedildi', 'Meme bilgileri ve etiketleri güncellendi.');
       }
-      return item;
-    });
-
-    if (autoApprove) {
-      setMockUploads(updatedList.filter((item) => item.id !== editingUpload.id));
-      setEditingUpload(null);
-      Alert.alert(
-        'Onaylandı ve Yayına Alındı! 🚀',
-        `"${editUploadTitle.trim()}" güncellendi ve yayına alındı.`
-      );
-    } else {
-      setMockUploads(updatedList);
-      setEditingUpload(null);
-      Alert.alert('Kaydedildi', 'Meme bilgileri ve etiketleri güncellendi.');
+    } catch (err: any) {
+      Alert.alert('Hata', err?.message || 'İşlem gerçekleştirilemedi.');
+    } finally {
+      setActionInProgressId(null);
     }
   };
 
-  const handleApproveMockUpload = (id: string, title: string) => {
+  const handleApproveUpload = (id: string, title: string) => {
     Alert.alert('Meme Ekleme Onayı', `"${title}" başlıklı meme onaylanıp yayına alınsın mı?`, [
       { text: 'Vazgeç', style: 'cancel' },
       {
         text: 'Onayla ve Yayınla',
-        onPress: () => {
-          setMockUploads((prev) => prev.filter((item) => item.id !== id));
-          Alert.alert('Başarılı! 🎉', 'Meme onaylandı ve keşfet akışına dahil edildi.');
+        onPress: async () => {
+          setActionInProgressId(id);
+          try {
+            await adminApi.approvePendingMeme(id);
+            setPendingUploads((prev) => prev.filter((item) => item.id !== id));
+            Alert.alert('Başarılı! 🎉', 'Meme onaylandı ve keşfet akışına dahil edildi.');
+            loadAdminData();
+          } catch (err: any) {
+            Alert.alert('Hata', err?.message || 'Meme onaylanamadı.');
+          } finally {
+            setActionInProgressId(null);
+          }
         },
       },
     ]);
   };
 
-  const handleRejectMockUpload = (id: string, title: string) => {
+  const handleRejectUpload = (id: string, title: string) => {
     Alert.alert('Meme Reddet', `"${title}" başlıklı yükleme isteğini reddetmek istiyor musunuz?`, [
       { text: 'Vazgeç', style: 'cancel' },
       {
         text: 'Reddet',
         style: 'destructive',
-        onPress: () => {
-          setMockUploads((prev) => prev.filter((item) => item.id !== id));
-          Alert.alert('Reddedildi', 'Meme ekleme isteği reddedildi.');
+        onPress: async () => {
+          setActionInProgressId(id);
+          try {
+            await adminApi.rejectPendingMeme(id);
+            setPendingUploads((prev) => prev.filter((item) => item.id !== id));
+            Alert.alert('Reddedildi', 'Meme ekleme isteği reddedildi.');
+            loadAdminData();
+          } catch (err: any) {
+            Alert.alert('Hata', err?.message || 'Meme reddedilemedi.');
+          } finally {
+            setActionInProgressId(null);
+          }
         },
       },
     ]);
@@ -600,7 +685,9 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             contentStyle={styles.statsCardInner}
           >
             <View style={styles.statItem}>
-              <Text style={styles.statCount}>{mockUploads.length}</Text>
+              <Text style={styles.statCount}>
+                {stats?.pendingQueues?.uploadRequests ?? pendingUploads.length}
+              </Text>
               <Text style={styles.statLabel}>Ekleme</Text>
             </View>
             <View style={styles.statDivider} />
@@ -689,7 +776,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                {mockUploads.length}
+                {pendingUploads.length}
               </Text>
               <Text
                 style={[
@@ -809,14 +896,14 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
               </View>
             </View>
 
-            {mockUploads.length === 0 ? (
+            {pendingUploads.length === 0 ? (
               <View style={styles.emptyState}>
                 <CheckCircle2 size={48} color="#10B981" strokeWidth={2.4} />
                 <Text style={styles.emptyTitle}>Tüm Ekleme İstekleri İncelendi!</Text>
                 <Text style={styles.emptySub}>Bekleyen yeni bir meme ekleme isteği bulunmuyor.</Text>
               </View>
             ) : (
-              mockUploads.map((item) => (
+              pendingUploads.map((item) => (
                 <CartoonCard
                   key={item.id}
                   borderRadius={20}
@@ -829,10 +916,14 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                     <Pressable
                       style={styles.thumbnailWrapper}
                       onPress={() =>
-                        setFullscreenMedia({ url: item.imageUrl, title: item.title })
+                        setFullscreenMedia({
+                          url: item.imageUrl,
+                          title: item.title,
+                          isVideo: isVideoMedia(item.imageUrl, item.mediaType),
+                        })
                       }
                     >
-                      <Image source={{ uri: item.imageUrl }} style={styles.thumbnail} />
+                      {renderMediaThumbnail(item.imageUrl, item.mediaType, item.thumbnailUrl)}
                       <View style={styles.zoomHintIcon}>
                         <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
                       </View>
@@ -858,37 +949,43 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
 
                   {/* 3 Eşit Buton: Düzenle, Onayla, Reddet */}
                   <View style={styles.actionButtonsRow}>
-                    <CartoonButton
-                      label="Düzenle ✏️"
-                      onPress={() => handleOpenEditUpload(item)}
-                      bgColor={CARTOON_COLORS.pastelYellow}
-                      borderRadius={14}
-                      shadowSize={3}
-                      style={styles.actionBtnThird}
-                      faceStyle={styles.actionBtnFace}
-                      textStyle={styles.actionBtnText}
-                    />
-                    <CartoonButton
-                      label="Onayla ✅"
-                      onPress={() => handleApproveMockUpload(item.id, item.title)}
-                      bgColor={CARTOON_COLORS.green}
-                      borderRadius={14}
-                      shadowSize={3}
-                      style={styles.actionBtnThird}
-                      faceStyle={styles.actionBtnFace}
-                      textStyle={styles.actionBtnText}
-                    />
-                    <CartoonButton
-                      label="Reddet ✕"
-                      onPress={() => handleRejectMockUpload(item.id, item.title)}
-                      bgColor="#EF4444"
-                      textColor="#FFFFFF"
-                      borderRadius={14}
-                      shadowSize={3}
-                      style={styles.actionBtnThird}
-                      faceStyle={styles.actionBtnFace}
-                      textStyle={styles.actionBtnText}
-                    />
+                    {actionInProgressId === item.id ? (
+                      <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
+                    ) : (
+                      <>
+                        <CartoonButton
+                          label="Düzenle ✏️"
+                          onPress={() => handleOpenEditUpload(item)}
+                          bgColor={CARTOON_COLORS.pastelYellow}
+                          borderRadius={14}
+                          shadowSize={3}
+                          style={styles.actionBtnThird}
+                          faceStyle={styles.actionBtnFace}
+                          textStyle={styles.actionBtnText}
+                        />
+                        <CartoonButton
+                          label="Onayla ✅"
+                          onPress={() => handleApproveUpload(item.id, item.title)}
+                          bgColor={CARTOON_COLORS.green}
+                          borderRadius={14}
+                          shadowSize={3}
+                          style={styles.actionBtnThird}
+                          faceStyle={styles.actionBtnFace}
+                          textStyle={styles.actionBtnText}
+                        />
+                        <CartoonButton
+                          label="Reddet ✕"
+                          onPress={() => handleRejectUpload(item.id, item.title)}
+                          bgColor="#EF4444"
+                          textColor="#FFFFFF"
+                          borderRadius={14}
+                          shadowSize={3}
+                          style={styles.actionBtnThird}
+                          faceStyle={styles.actionBtnFace}
+                          textStyle={styles.actionBtnText}
+                        />
+                      </>
+                    )}
                   </View>
                 </CartoonCard>
               ))
@@ -924,10 +1021,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         setFullscreenMedia({
                           url: req.meme.mediaUrl,
                           title: req.meme.title,
+                          isVideo: isVideoMedia(req.meme.mediaUrl),
                         })
                       }
                     >
-                      <Image source={{ uri: req.meme.mediaUrl }} style={styles.thumbnail} />
+                      {renderMediaThumbnail(req.meme.mediaUrl)}
                       <View style={styles.zoomHintIcon}>
                         <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
                       </View>
@@ -1017,10 +1115,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         setFullscreenMedia({
                           url: tagItem.meme.mediaUrl,
                           title: tagItem.meme.title,
+                          isVideo: isVideoMedia(tagItem.meme.mediaUrl),
                         })
                       }
                     >
-                      <Image source={{ uri: tagItem.meme.mediaUrl }} style={styles.thumbnail} />
+                      {renderMediaThumbnail(tagItem.meme.mediaUrl)}
                       <View style={styles.zoomHintIcon}>
                         <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
                       </View>
@@ -1102,10 +1201,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         setFullscreenMedia({
                           url: rep.meme.mediaUrl,
                           title: rep.meme.title,
+                          isVideo: isVideoMedia(rep.meme.mediaUrl),
                         })
                       }
                     >
-                      <Image source={{ uri: rep.meme.mediaUrl }} style={styles.thumbnail} />
+                      {renderMediaThumbnail(rep.meme.mediaUrl)}
                       <View style={styles.zoomHintIcon}>
                         <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
                       </View>
@@ -1204,18 +1304,36 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
               <X size={20} color="#000000" strokeWidth={3} />
             </Pressable>
           </View>
-          <Pressable
-            style={styles.fullscreenImageArea}
-            onPress={() => setFullscreenMedia(null)}
-          >
-            {fullscreenMedia && (
-              <Image
-                source={{ uri: fullscreenMedia.url }}
-                style={styles.fullscreenImg}
-                resizeMode="contain"
-              />
-            )}
-          </Pressable>
+          {fullscreenMedia?.isVideo ? (
+            <View style={styles.fullscreenImageArea}>
+              <View
+                style={{
+                  width: '92%',
+                  borderRadius: 18,
+                  overflow: 'hidden',
+                  borderWidth: 3,
+                  borderColor: '#000000',
+                  backgroundColor: '#000000',
+                }}
+              >
+                <VideoPreviewPlayer uri={resolveMediaUrl(fullscreenMedia.url)} height={340} />
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              style={styles.fullscreenImageArea}
+              onPress={() => setFullscreenMedia(null)}
+            >
+              {fullscreenMedia && (
+                <ExpoImage
+                  source={{ uri: resolveMediaUrl(fullscreenMedia.url) }}
+                  style={styles.fullscreenImg}
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
+                />
+              )}
+            </Pressable>
+          )}
         </View>
       </Modal>
 

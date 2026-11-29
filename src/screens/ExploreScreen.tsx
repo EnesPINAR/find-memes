@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -13,10 +13,15 @@ import {
   Alert,
   Modal,
   KeyboardAvoidingView,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { Image as ExpoImage } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import {
+  ArrowLeft,
   Search,
   X,
   Share2,
@@ -26,9 +31,9 @@ import {
   Plus,
   Info,
   Shuffle,
-  MoreHorizontal,
   Star,
   Bookmark,
+  Play,
 } from 'lucide-react-native';
 import { ColorfulTitle } from '../components/ColorfulTitle';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
@@ -43,13 +48,15 @@ import {
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { MemeItem } from '../types/meme';
-import { MOCK_MEMES } from '../data/mockMemes';
+import { memesApi, resolveMediaUrl } from '../services/api';
+import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 interface ExploreScreenProps {
   onBackToHome: () => void;
   onSearchTagOrQuery: (query: string) => void;
   onOpenAddMeme: (tag?: string) => void;
   onTabPress: (tab: TabType) => void;
+  onOpenMemeDetective?: () => void;
   savedMemeIds?: string[];
   onToggleSaveMeme?: (memeId: string) => void;
   isAdmin?: boolean;
@@ -117,6 +124,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onSearchTagOrQuery,
   onOpenAddMeme,
   onTabPress,
+  onOpenMemeDetective,
   savedMemeIds = [],
   onToggleSaveMeme,
   isAdmin = false,
@@ -131,22 +139,22 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
+  // Live memes loaded from backend API (Prisma / PostgreSQL)
+  const [memes, setMemes] = useState<MemeItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   // Dynamic measured aspect ratios (width / height) for newly uploaded images
   const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>(
     {}
   );
 
   // Local 5-star rating map (only star rating system, no likes/scores)
-  const [ratingsMap, setRatingsMap] = useState<Record<string, number>>(() => {
-    const initial: Record<string, number> = {};
-    for (const m of MOCK_MEMES) {
-      initial[m.id] = m.rating;
-    }
-    return initial;
-  });
+  const [ratingsMap, setRatingsMap] = useState<Record<string, number>>({});
 
   // Active meme for detail popup / fullscreen / report / tag suggest
-  const [activeMeme, setActiveMeme] = useState<MemeItem>(() => MOCK_MEMES[0]);
+  const [activeMeme, setActiveMeme] = useState<MemeItem | null>(null);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [fullscreenVisible, setFullscreenVisible] = useState(false);
 
@@ -162,9 +170,46 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [suggestedTagsList, setSuggestedTagsList] = useState<string[]>([]);
   const [suggestTagError, setSuggestTagError] = useState<string | null>(null);
 
+  // Load live memes from backend database
+  const loadLiveMemes = useCallback(async () => {
+    try {
+      const res = await memesApi.getExplore(undefined, 1, 50, 'latest');
+      const rawItems: MemeItem[] = Array.isArray(res) ? res : (res as any)?.data || [];
+      const items: MemeItem[] = rawItems.map((m) => ({
+        ...m,
+        imageUrl: resolveMediaUrl(m.imageUrl || (m as any).mediaUrl),
+        thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+      }));
+      setMemes(items);
+      setLoadError(null);
+      const map: Record<string, number> = {};
+      for (const m of items) {
+        map[m.id] = (m as any).userRating ?? m.rating ?? 4.5;
+      }
+      setRatingsMap((prev) => ({ ...prev, ...map }));
+    } catch (err: any) {
+      console.warn('Explore live memes error:', err);
+      setLoadError(err?.message || 'Sunucuya bağlanılamadı.');
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadLiveMemes();
+    }, [loadLiveMemes])
+  );
+
+  const onRefresh = useCallback(() => {
+    setIsRefreshing(true);
+    loadLiveMemes();
+  }, [loadLiveMemes]);
+
   // Measure real aspect ratio for any meme without an explicit aspectRatio
   useEffect(() => {
-    MOCK_MEMES.forEach((meme) => {
+    memes.forEach((meme) => {
       if (
         !meme.aspectRatio &&
         !measuredRatios[meme.id] &&
@@ -187,18 +232,18 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         );
       }
     });
-  }, [measuredRatios]);
+  }, [memes, measuredRatios]);
 
   // Unique all tags across memes for quick discovery
   const allDiscoveryTags = useMemo(() => {
     const tagSet = new Set<string>();
-    for (const meme of MOCK_MEMES) {
+    for (const meme of memes) {
       for (const t of meme.tags || []) {
         tagSet.add(t);
       }
     }
     return Array.from(tagSet);
-  }, []);
+  }, [memes]);
 
   // Keep selected tags at the very beginning of the discovery tag bar
   const orderedDiscoveryTags = useMemo(() => {
@@ -220,7 +265,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       .split(/[\s,#]+/)
       .filter(Boolean);
 
-    const baseFiltered = MOCK_MEMES.filter((meme) => {
+    const baseFiltered = memes.filter((meme) => {
       if (
         activeCategory &&
         activeCategory.id !== 'all' &&
@@ -272,7 +317,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return resultList
       .sort((a, b) => b.matchCount - a.matchCount)
       .map((item) => item.meme);
-  }, [selectedCategoryId, selectedTags, filterQuery]);
+  }, [selectedCategoryId, selectedTags, filterQuery, memes]);
 
   // Calculate Pinterest-style 2-column staggered Masonry columns
   // Each column gets items based on shortest accumulated vertical height
@@ -306,8 +351,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return { leftColumn: left, rightColumn: right };
   }, [filteredMemes, measuredRatios]);
 
-  const handleRateMeme = (memeId: string, newRating: number) => {
-    const target = MOCK_MEMES.find((m) => m.id === memeId);
+  const handleRateMeme = async (memeId: string, newRating: number) => {
+    const target = memes.find((m) => m.id === memeId);
     const baseAvg = target ? target.rating : 4.5;
     const updatedAvg =
       newRating > 0
@@ -321,6 +366,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     if (target) {
       target.rating = updatedAvg;
     }
+    try {
+      await memesApi.rateMeme(memeId, newRating);
+    } catch (err) {
+      console.warn('API rating error:', err);
+    }
   };
 
   const handleOpenMemeDetail = (meme: MemeItem) => {
@@ -329,8 +379,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   const handleRandomMeme = () => {
-    const pool = filteredMemes.length > 1 ? filteredMemes : MOCK_MEMES;
-    const candidates = pool.filter((m) => m.id !== activeMeme.id);
+    const pool = filteredMemes.length > 1 ? filteredMemes : memes;
+    if (pool.length === 0) return;
+    const candidates = activeMeme ? pool.filter((m) => m.id !== activeMeme.id) : pool;
     const nextMeme =
       candidates.length > 0
         ? candidates[Math.floor(Math.random() * candidates.length)]
@@ -363,7 +414,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setSelectedCategoryId('all');
   };
 
-  const handleShareMeme = async (memeToShare: MemeItem = activeMeme) => {
+  const handleShareMeme = async (memeToShare: MemeItem | null = activeMeme) => {
+    if (!memeToShare) return;
     try {
       const tagText =
         memeToShare.tags && memeToShare.tags.length > 0
@@ -418,7 +470,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   };
 
-  const handleOpenReportModal = (memeTarget: MemeItem = activeMeme) => {
+  const handleOpenReportModal = (memeTarget: MemeItem | null = activeMeme) => {
+    if (!memeTarget) return;
     setActiveMeme(memeTarget);
     setSelectedReason('');
     setReportDescription('');
@@ -428,6 +481,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   const handleSubmitReport = () => {
+    if (!activeMeme) return;
     if (!selectedReason) {
       setReportError('Lütfen bir rapor sebebi seçin.');
       return;
@@ -446,7 +500,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   };
 
-  const handleOpenTagSuggestModal = (memeTarget: MemeItem = activeMeme) => {
+  const handleOpenTagSuggestModal = (memeTarget: MemeItem | null = activeMeme) => {
+    if (!memeTarget) return;
     setActiveMeme(memeTarget);
     setSuggestTagInput('');
     setSuggestedTagsList([]);
@@ -456,6 +511,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   const handleAddSuggestedTag = () => {
+    if (!activeMeme) return;
     const cleaned = suggestTagInput.replace(/#/g, '').trim();
     if (!cleaned) return;
     const parts = cleaned
@@ -490,6 +546,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   const handleSubmitTagSuggestions = () => {
+    if (!activeMeme) return;
     const pending = suggestTagInput.replace(/#/g, '').trim();
     const finalTags = [...suggestedTagsList];
 
@@ -516,6 +573,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
 
     setTagSuggestModalVisible(false);
+    finalTags.forEach(async (tag) => {
+      try {
+        await memesApi.suggestTag(activeMeme.id, tag);
+      } catch (err) {
+        console.warn('API tag suggestion error:', err);
+      }
+    });
     const formattedTags = finalTags.map((t) => `#${t}`).join(', ');
     const msg = `Önerdiğiniz etiketler (${formattedTags}) incelenmek üzere gönderildi. Sistem tarafından onaylandığında meme'e dahil edilecektir! ✨`;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -525,10 +589,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   };
 
-  const uploaderHandle = `@${activeMeme.uploaderNickname || 'anonim'}`;
-  const activeMemeRating = Math.round(
-    ratingsMap[activeMeme.id] ?? activeMeme.rating
-  );
+  const uploaderHandle = `@${activeMeme?.uploaderNickname || 'anonim'}`;
+  const activeMemeRating = activeMeme
+    ? Math.round(ratingsMap[activeMeme.id] ?? activeMeme.rating)
+    : 5;
+
+  const isVideoMeme = (meme?: MemeItem | null) => {
+    if (!meme) return false;
+    if (meme.mediaType && meme.mediaType.toLowerCase() === 'video') return true;
+    const url = meme.imageUrl || '';
+    return Boolean(extractYouTubeVideoId(url)) || /\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(url);
+  };
 
   // Render a single Pinterest-style Pin card with its natural height
   const renderMasonryPin = (item: { meme: MemeItem; cardHeight: number }) => {
@@ -536,6 +607,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     const memeAvg = ratingsMap[meme.id] ?? meme.rating ?? 4.5;
     const formattedAvg = Number(memeAvg).toFixed(1).replace('.', ',');
     const itemUploader = `@${meme.uploaderNickname || 'anonim'}`;
+    const isVideo = isVideoMeme(meme);
+    const ytId = isVideo ? extractYouTubeVideoId(meme.imageUrl) : null;
 
     return (
       <View key={meme.id} style={styles.pinItemContainer}>
@@ -547,11 +620,63 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           style={[styles.pinCardWrapper, { height: cardHeight }]}
           contentStyle={[styles.pinCardInner, { height: cardHeight }]}
         >
-          {meme.imageUrl ? (
-            <Image
-              source={{ uri: meme.imageUrl }}
+          {isVideo ? (
+            <View
+              style={{
+                width: '100%',
+                height: cardHeight,
+                backgroundColor: '#0F172A',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {ytId ? (
+                <ExpoImage
+                  source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                  style={[styles.pinCardImage, { height: cardHeight }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={150}
+                />
+              ) : meme.thumbnailUrl ? (
+                <ExpoImage
+                  source={{ uri: meme.thumbnailUrl }}
+                  style={[styles.pinCardImage, { height: cardHeight }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={150}
+                />
+              ) : null}
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: CARTOON_COLORS.yellow,
+                  borderWidth: 2.5,
+                  borderColor: '#000000',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingLeft: 3,
+                }}
+              >
+                <Play
+                  size={20}
+                  color="#000000"
+                  fill={CARTOON_COLORS.yellow}
+                  strokeWidth={2.5}
+                />
+              </View>
+            </View>
+          ) : (meme.thumbnailUrl || meme.imageUrl) ? (
+            <ExpoImage
+              source={{ uri: meme.thumbnailUrl || meme.imageUrl }}
               style={[styles.pinCardImage, { height: cardHeight }]}
-              resizeMode="cover"
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
             />
           ) : null}
 
@@ -603,12 +728,26 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={CARTOON_COLORS.orange}
+            colors={[CARTOON_COLORS.orange]}
+          />
+        }
       >
-        {/* Compact Top Header: Title on Left + Search Toggle, Random Roll & Add Meme on Right */}
+        {/* Compact Top Header: Back Button + Title on Left + Search Toggle, Random Roll & Add Meme on Right */}
         <View style={styles.headerTopRow}>
-          <Pressable onPress={onBackToHome} style={styles.titleContainer}>
-            <ColorfulTitle fontSize={31} />
-          </Pressable>
+          <View style={styles.headerLeftGroup}>
+            <Pressable onPress={onBackToHome} style={styles.backBtn}>
+              <CartoonCornerGloss size="sm" top={2.5} left={3} />
+              <ArrowLeft size={20} color="#000000" strokeWidth={3} />
+            </Pressable>
+            <Pressable onPress={onBackToHome} style={styles.titleContainer}>
+              <ColorfulTitle fontSize={24} />
+            </Pressable>
+          </View>
 
           <View style={styles.headerActionsRight}>
             <Pressable
@@ -640,6 +779,19 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               <CartoonCornerGloss size="xs" top={2} left={2} />
               <Shuffle size={17} color="#000000" strokeWidth={2.8} />
             </Pressable>
+
+            {onOpenMemeDetective && (
+              <Pressable
+                onPress={onOpenMemeDetective}
+                style={[
+                  styles.headerCircleBtn,
+                  { backgroundColor: CARTOON_COLORS.orange },
+                ]}
+              >
+                <CartoonCornerGloss size="xs" top={2} left={2} />
+                <Text style={{ fontSize: 16 }}>🕵️‍♂️</Text>
+              </Pressable>
+            )}
 
             <Pressable
               onPress={() =>
@@ -766,7 +918,40 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         </ScrollView>
 
         {/* Pinterest Staggered 2-Column Masonry Feed */}
-        {filteredMemes.length === 0 ? (
+        {isLoading && memes.length === 0 ? (
+          <View style={{ paddingVertical: 48, alignItems: 'center', gap: 12 }}>
+            <ActivityIndicator size="large" color={CARTOON_COLORS.orange} />
+            <Text style={styles.emptyStateDesc}>Memeler veritabanından yükleniyor...</Text>
+          </View>
+        ) : loadError && memes.length === 0 ? (
+          <CartoonCard
+            borderRadius={20}
+            shadowOffset={4}
+            bgColor="#FEE2E2"
+            style={styles.emptyStateWrapper}
+            contentStyle={styles.emptyStateCard}
+          >
+            <Text style={styles.emptyStateTitle}>Bağlantı Hatası</Text>
+            <Text style={styles.emptyStateDesc}>{loadError}</Text>
+            <CartoonButton
+              label="Tekrar Dene"
+              onPress={() => {
+                setIsLoading(true);
+                loadLiveMemes();
+              }}
+              bgColor={CARTOON_COLORS.yellow}
+              borderRadius={16}
+              shadowSize={3}
+              style={{ alignSelf: 'center', marginTop: 10, marginBottom: 6 }}
+              faceStyle={{
+                height: 40,
+                paddingVertical: 0,
+                paddingHorizontal: 16,
+                borderWidth: 2.5,
+              }}
+            />
+          </CartoonCard>
+        ) : filteredMemes.length === 0 ? (
           <CartoonCard
             borderRadius={20}
             shadowOffset={4}
@@ -828,6 +1013,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           />
           <View style={styles.detailPopupWrapper}>
             <View style={styles.reportCardShadow} pointerEvents="none" />
+            {activeMeme && (
             <View style={styles.detailPopupBody}>
               {/* Header: Title, Report & Close */}
               <View style={styles.detailHeaderRow}>
@@ -860,26 +1046,49 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               </View>
 
               {/* Meme Media Preview Card (Respects aspect ratio) */}
-              <CartoonCard
-                onPress={() => {
-                  setDetailModalVisible(false);
-                  setFullscreenVisible(true);
-                }}
-                borderRadius={18}
-                shadowOffset={4}
-                showGloss={false}
-                style={styles.detailMediaCardWrap}
-                contentStyle={styles.detailMediaCardInner}
-              >
-                <Image
-                  source={{ uri: activeMeme.imageUrl }}
-                  style={styles.detailMediaImage}
-                  resizeMode="cover"
-                />
-                <View style={styles.expandHintIcon} pointerEvents="none">
-                  <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                </View>
-              </CartoonCard>
+              {isVideoMeme(activeMeme) ? (
+                <CartoonCard
+                  borderRadius={18}
+                  shadowOffset={4}
+                  showGloss={false}
+                  style={styles.detailMediaCardWrap}
+                  contentStyle={styles.detailMediaCardInner}
+                >
+                  <VideoPreviewPlayer uri={activeMeme.imageUrl} height={240} />
+                  <Pressable
+                    onPress={() => {
+                      setDetailModalVisible(false);
+                      setFullscreenVisible(true);
+                    }}
+                    style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
+                  >
+                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                  </Pressable>
+                </CartoonCard>
+              ) : (
+                <CartoonCard
+                  onPress={() => {
+                    setDetailModalVisible(false);
+                    setFullscreenVisible(true);
+                  }}
+                  borderRadius={18}
+                  shadowOffset={4}
+                  showGloss={false}
+                  style={styles.detailMediaCardWrap}
+                  contentStyle={styles.detailMediaCardInner}
+                >
+                  <ExpoImage
+                    source={{ uri: activeMeme.imageUrl }}
+                    style={styles.detailMediaImage}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={150}
+                  />
+                  <View style={styles.expandHintIcon} pointerEvents="none">
+                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                  </View>
+                </CartoonCard>
+              )}
 
               {/* ONLY 5-Star Rating + Save & Share Actions */}
               <View style={styles.detailActionsRow}>
@@ -959,6 +1168,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 />
               </ScrollView>
             </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -972,6 +1182,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         onRequestClose={() => setFullscreenVisible(false)}
       >
         <View style={styles.fullscreenBackdrop}>
+          {activeMeme && (
+          <>
           <View
             style={[
               styles.fullscreenTopBar,
@@ -996,19 +1208,40 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             </Pressable>
           </View>
 
-          <Pressable
-            style={styles.fullscreenMediaArea}
-            onPress={() => setFullscreenVisible(false)}
-          >
-            <Image
-              source={{ uri: activeMeme.imageUrl }}
-              style={[
-                styles.fullscreenImage,
-                { height: windowHeight * 0.68 },
-              ]}
-              resizeMode="contain"
-            />
-          </Pressable>
+          {isVideoMeme(activeMeme) ? (
+            <View style={styles.fullscreenMediaArea}>
+              <View
+                style={{
+                  width: '92%',
+                  borderRadius: 18,
+                  overflow: 'hidden',
+                  borderWidth: 3,
+                  borderColor: '#000000',
+                  backgroundColor: '#000000',
+                }}
+              >
+                <VideoPreviewPlayer
+                  uri={activeMeme.imageUrl}
+                  height={Math.min(windowHeight * 0.56, 380)}
+                />
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              style={styles.fullscreenMediaArea}
+              onPress={() => setFullscreenVisible(false)}
+            >
+              <ExpoImage
+                source={{ uri: activeMeme.imageUrl }}
+                style={[
+                  styles.fullscreenImage,
+                  { height: windowHeight * 0.68 },
+                ]}
+                contentFit="contain"
+                cachePolicy="memory-disk"
+              />
+            </Pressable>
+          )}
 
           <View
             style={[
@@ -1099,6 +1332,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               />
             </View>
           </View>
+          </>
+          )}
         </View>
       </Modal>
 
@@ -1135,7 +1370,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.reportModalTitle}>Meme'i Bildir</Text>
                     <Text style={styles.reportModalSubtitle} numberOfLines={1}>
-                      {activeMeme.title}
+                      {activeMeme?.title || ''}
                     </Text>
                   </View>
                 </View>
@@ -1403,27 +1638,46 @@ const styles = StyleSheet.create({
   },
   headerTopRow: {
     width: '100%',
-    maxWidth: 366,
+    maxWidth: 420,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 6,
   },
+  headerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 2.2,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
   titleContainer: {
     alignItems: 'flex-start',
     justifyContent: 'center',
+    flexShrink: 1,
     transform: [{ translateY: Platform.OS === 'ios' ? 3.5 : 0 }],
   },
   headerActionsRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    flexShrink: 0,
   },
   headerCircleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 2.5,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2.2,
     borderColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',

@@ -8,7 +8,6 @@ import {
   ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Asset } from 'expo-asset';
 import { Search, X } from 'lucide-react-native';
 import { ColorfulTitle } from '../components/ColorfulTitle';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
@@ -28,7 +27,7 @@ interface SearchHomeScreenProps {
 const POPULAR_TAGS = ['hamster', 'yazılımcı', 'kedi', 'doge', 'sınav', 'pazartesi'];
 const BG_SOURCE = require('../../assets/images/rainbow_hamsters.jpg');
 
-export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = ({
+export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
   onSearch,
   onTabPress,
   isAdmin = false,
@@ -37,10 +36,6 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = ({
   const insets = useSafeAreaInsets();
   // Consistent top spacing from the very top of the full-bleed background image across Web, iOS, and Android
   const topOffset = Math.max(insets.top + 82, 142);
-
-  // Use local on-device file URI if available, fallback to bundled asset
-  const bgAsset = Asset.fromModule(BG_SOURCE);
-  const imageSource = bgAsset.localUri ? { uri: bgAsset.localUri } : BG_SOURCE;
 
   const handleSearchSubmit = () => {
     if (query.trim()) {
@@ -53,9 +48,9 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Background illustration loaded locally from device cache */}
+      {/* Background illustration loaded synchronously from local device bundle cache */}
       <ImageBackground
-        source={imageSource}
+        source={BG_SOURCE}
         style={styles.backgroundImage}
         resizeMode="cover"
       >
@@ -128,7 +123,9 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = ({
       </ImageBackground>
     </View>
   );
-};
+});
+
+SearchHomeScreen.displayName = 'SearchHomeScreen';
 
 const styles = StyleSheet.create({
   container: {

@@ -16,12 +16,17 @@ import {
   Animated,
   PanResponder,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Polygon, Defs, RadialGradient, Stop, Rect } from 'react-native-svg';
+import { useFocusEffect } from '@react-navigation/native';
+import { Image as ExpoImage } from 'expo-image';
+import Svg, { Polygon, Defs, RadialGradient, Stop, Rect, Circle, Line, G, Path } from 'react-native-svg';
 import {
   ArrowLeft,
   Plus,
+  Compass,
   Share2,
   Flag,
   Maximize2,
@@ -42,6 +47,9 @@ import {
   Tag,
   CheckCircle2,
   User,
+  Palette,
+  Sparkles,
+  Play,
 } from 'lucide-react-native';
 import { ColorfulTitle } from '../components/ColorfulTitle';
 import { StarRating } from '../components/StarRating';
@@ -57,7 +65,8 @@ import {
 import { MOCK_MEMES } from '../data/mockMemes';
 import { MemeItem } from '../types/meme';
 
-import { UserProfile, adminApi, AdminHistory } from '../services/api';
+import { UserProfile, adminApi, AdminHistory, memesApi, usersApi, resolveMediaUrl } from '../services/api';
+import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 interface ProfileScreenProps {
   onBackToHome: () => void;
@@ -99,7 +108,167 @@ const DELETE_REQUEST_REASONS = [
   'Diğer Nedenler',
 ];
 
-const SunburstBackground: React.FC = () => {
+export type ProfileBgPattern =
+  | 'sunburst'
+  | 'polka_dots'
+  | 'bubbles'
+  | 'stripes'
+  | 'checker'
+  | 'zigzag';
+
+export interface ProfileBgTheme {
+  id: string;
+  name: string;
+  primary: string;
+  middle: string;
+  dark: string;
+  accentColor: string;
+}
+
+export const PROFILE_BG_THEMES: ProfileBgTheme[] = [
+  {
+    id: 'ocean_blue',
+    name: 'Okyanus Mavisi',
+    primary: '#3B82F6',
+    middle: '#1D4ED8',
+    dark: '#0F172A',
+    accentColor: '#60A5FA',
+  },
+  {
+    id: 'nebula_purple',
+    name: 'Gece Moru',
+    primary: '#A855F7',
+    middle: '#7C3AED',
+    dark: '#0F172A',
+    accentColor: '#C084FC',
+  },
+  {
+    id: 'sunset_orange',
+    name: 'Günbatımı',
+    primary: '#F59E0B',
+    middle: '#EA580C',
+    dark: '#0F172A',
+    accentColor: '#FBBF24',
+  },
+  {
+    id: 'neon_pink',
+    name: 'Neon Çilek',
+    primary: '#EC4899',
+    middle: '#BE185D',
+    dark: '#0F172A',
+    accentColor: '#F472B6',
+  },
+  {
+    id: 'emerald_mint',
+    name: 'Zümrüt Yeşili',
+    primary: '#10B981',
+    middle: '#059669',
+    dark: '#0F172A',
+    accentColor: '#34D399',
+  },
+  {
+    id: 'carbon_dark',
+    name: 'Derin Karbon',
+    primary: '#475569',
+    middle: '#1E293B',
+    dark: '#020617',
+    accentColor: '#94A3B8',
+  },
+  {
+    id: 'electric_yellow',
+    name: 'Güneş Sarısı',
+    primary: '#FACC15',
+    middle: '#D97706',
+    dark: '#1E1B4B',
+    accentColor: '#FDE047',
+  },
+  {
+    id: 'crimson_red',
+    name: 'Volkan Kırmızısı',
+    primary: '#EF4444',
+    middle: '#B91C1C',
+    dark: '#0F172A',
+    accentColor: '#F87171',
+  },
+];
+
+export interface PatternOption {
+  id: ProfileBgPattern;
+  name: string;
+  emoji: string;
+  description: string;
+}
+
+export const PROFILE_PATTERNS: PatternOption[] = [
+  { id: 'sunburst', name: 'Güneş Işınları', emoji: '🌟', description: 'Retro pop-art ışınları' },
+  { id: 'polka_dots', name: 'Benekler', emoji: '🔘', description: 'Çizgi roman halftone' },
+  { id: 'bubbles', name: 'Kabarcıklar', emoji: '🫧', description: 'Neşeli baloncuklar' },
+  { id: 'stripes', name: 'Hız Çizgileri', emoji: '⚡', description: 'Dinamik manga çizgileri' },
+  { id: 'checker', name: 'Dama Karoları', emoji: '🏁', description: 'Kontrastlı dama deseni' },
+  { id: 'zigzag', name: 'Zikzak Dalgalar', emoji: '〰️', description: 'Retro pop-art zikzak ritmi' },
+];
+
+const BG_PATTERN_STORAGE_KEY = 'memeini_profile_bg_pattern';
+const BG_THEME_STORAGE_KEY = 'memeini_profile_bg_theme';
+
+async function getStoredBgSettings(): Promise<{ pattern: ProfileBgPattern; themeId: string }> {
+  try {
+    if (Platform.OS === 'web') {
+      const p = typeof localStorage !== 'undefined' ? localStorage.getItem(BG_PATTERN_STORAGE_KEY) : null;
+      const t = typeof localStorage !== 'undefined' ? localStorage.getItem(BG_THEME_STORAGE_KEY) : null;
+      let pattern: ProfileBgPattern = (p as ProfileBgPattern) || 'sunburst';
+      if ((pattern as any) === 'clean_glow') pattern = 'zigzag';
+      return {
+        pattern,
+        themeId: t || 'ocean_blue',
+      };
+    } else {
+      const p = await SecureStore.getItemAsync(BG_PATTERN_STORAGE_KEY);
+      const t = await SecureStore.getItemAsync(BG_THEME_STORAGE_KEY);
+      let pattern: ProfileBgPattern = (p as ProfileBgPattern) || 'sunburst';
+      if ((pattern as any) === 'clean_glow') pattern = 'zigzag';
+      return {
+        pattern,
+        themeId: t || 'ocean_blue',
+      };
+    }
+  } catch {
+    return { pattern: 'sunburst', themeId: 'ocean_blue' };
+  }
+}
+
+async function saveStoredBgSettings(pattern: ProfileBgPattern, themeId: string): Promise<void> {
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(BG_PATTERN_STORAGE_KEY, pattern);
+        localStorage.setItem(BG_THEME_STORAGE_KEY, themeId);
+      }
+    } else {
+      await SecureStore.setItemAsync(BG_PATTERN_STORAGE_KEY, pattern);
+      await SecureStore.setItemAsync(BG_THEME_STORAGE_KEY, themeId);
+    }
+  } catch (e) {
+    console.warn('Failed to save background settings:', e);
+  }
+}
+
+interface ProfileCustomBackgroundProps {
+  pattern?: ProfileBgPattern;
+  themeId?: string;
+  previewMode?: boolean;
+}
+
+const ProfileCustomBackground: React.FC<ProfileCustomBackgroundProps> = ({
+  pattern = 'sunburst',
+  themeId = 'ocean_blue',
+  previewMode = false,
+}) => {
+  const activeTheme = useMemo(
+    () => PROFILE_BG_THEMES.find((t) => t.id === themeId) || PROFILE_BG_THEMES[0],
+    [themeId]
+  );
+
   const numRays = 20;
   const centerX = 250;
   const centerY = 380;
@@ -121,24 +290,180 @@ const SunburstBackground: React.FC = () => {
     return arr;
   }, []);
 
+  const dots = useMemo(() => {
+    const arr: { x: number; y: number; r: number }[] = [];
+    for (let x = 20; x <= 480; x += 38) {
+      for (let y = 20; y <= 880; y += 38) {
+        arr.push({ x, y, r: 4 });
+      }
+    }
+    return arr;
+  }, []);
+
+  const bubbles = useMemo(
+    () => [
+      { cx: 60, cy: 90, r: 42 },
+      { cx: 440, cy: 120, r: 56 },
+      { cx: 200, cy: 180, r: 24 },
+      { cx: 80, cy: 290, r: 35 },
+      { cx: 430, cy: 320, r: 48 },
+      { cx: 280, cy: 370, r: 65 },
+      { cx: 120, cy: 460, r: 28 },
+      { cx: 380, cy: 490, r: 38 },
+      { cx: 50, cy: 620, r: 52 },
+      { cx: 450, cy: 650, r: 32 },
+      { cx: 220, cy: 690, r: 45 },
+      { cx: 110, cy: 780, r: 36 },
+      { cx: 370, cy: 810, r: 60 },
+      { cx: 250, cy: 880, r: 25 },
+      { cx: 490, cy: 860, r: 40 },
+    ],
+    []
+  );
+
+  const stripes = useMemo(() => {
+    const arr = [];
+    for (let x = -400; x <= 900; x += 55) {
+      arr.push({ x1: x, y1: -50, x2: x + 400, y2: 950 });
+    }
+    return arr;
+  }, []);
+
+  const checkerSquares = useMemo(() => {
+    const arr: { x: number; y: number; isWhite: boolean }[] = [];
+    const size = 38;
+    for (let x = 0; x < 500; x += size) {
+      for (let y = 0; y < 900; y += size) {
+        const col = Math.floor(x / size);
+        const row = Math.floor(y / size);
+        arr.push({ x, y, isWhite: (col + row) % 2 === 0 });
+      }
+    }
+    return arr;
+  }, []);
+
+  const zigzags = useMemo(() => {
+    const rows: { d: string; key: number }[] = [];
+    const toothHalfWidth = 25;
+    const amp = 13;
+    let idx = 0;
+    for (let y = 15; y <= 915; y += 44) {
+      let d = `M -25 ${y}`;
+      let up = true;
+      for (let x = -25; x <= 525; x += toothHalfWidth) {
+        const nextY = up ? y - amp : y + amp;
+        d += ` L ${x + toothHalfWidth} ${nextY}`;
+        up = !up;
+      }
+      rows.push({ d, key: idx++ });
+    }
+    return rows;
+  }, []);
+
+  const gradId = previewMode ? `profileGrad_prev_${themeId}` : `profileGrad_${themeId}`;
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <Svg width="100%" height="100%" viewBox="0 0 500 900" preserveAspectRatio="xMidYMid slice">
         <Defs>
-          <RadialGradient id="profileGrad" cx="50%" cy="38%" r="65%">
-            <Stop offset="0%" stopColor="#3B82F6" />
-            <Stop offset="55%" stopColor="#1D4ED8" />
-            <Stop offset="100%" stopColor="#0F172A" />
+          <RadialGradient id={gradId} cx="50%" cy="38%" r="65%">
+            <Stop offset="0%" stopColor={activeTheme.primary} />
+            <Stop offset="55%" stopColor={activeTheme.middle} />
+            <Stop offset="100%" stopColor={activeTheme.dark} />
           </RadialGradient>
         </Defs>
-        <Rect x="0" y="0" width="500" height="900" fill="url(#profileGrad)" />
-        {rays.map((points, idx) => (
-          <Polygon key={idx} points={points} fill="rgba(255, 255, 255, 0.05)" />
-        ))}
+        <Rect x="0" y="0" width="500" height="900" fill={`url(#${gradId})`} />
+
+        {pattern === 'sunburst' &&
+          rays.map((points, idx) => (
+            <Polygon key={idx} points={points} fill="rgba(255, 255, 255, 0.065)" />
+          ))}
+
+        {pattern === 'polka_dots' &&
+          dots.map((d, idx) => (
+            <Circle key={idx} cx={d.x} cy={d.y} r={d.r} fill="rgba(255, 255, 255, 0.14)" />
+          ))}
+
+        {pattern === 'bubbles' &&
+          bubbles.map((b, idx) => (
+            <G key={idx}>
+              <Circle
+                cx={b.cx}
+                cy={b.cy}
+                r={b.r}
+                fill="rgba(255, 255, 255, 0.10)"
+                stroke="rgba(255, 255, 255, 0.24)"
+                strokeWidth={2}
+              />
+              <Circle
+                cx={b.cx - b.r * 0.3}
+                cy={b.cy - b.r * 0.3}
+                r={Math.max(2, b.r * 0.18)}
+                fill="rgba(255, 255, 255, 0.40)"
+              />
+            </G>
+          ))}
+
+        {pattern === 'stripes' &&
+          stripes.map((s, idx) => (
+            <Line
+              key={idx}
+              x1={s.x1}
+              y1={s.y1}
+              x2={s.x2}
+              y2={s.y2}
+              stroke="rgba(255, 255, 255, 0.09)"
+              strokeWidth={20}
+            />
+          ))}
+
+        {pattern === 'checker' &&
+          checkerSquares.map((sq, idx) => (
+            <Rect
+              key={idx}
+              x={sq.x}
+              y={sq.y}
+              width={38}
+              height={38}
+              fill={sq.isWhite ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.22)'}
+            />
+          ))}
+
+        {pattern === 'zigzag' &&
+          zigzags.map((z) => (
+            <G key={z.key}>
+              <Path
+                d={z.d}
+                stroke="rgba(0, 0, 0, 0.20)"
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+                transform="translate(0, 3)"
+              />
+              <Path
+                d={z.d}
+                stroke="rgba(255, 255, 255, 0.17)"
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </G>
+          ))}
       </Svg>
     </View>
   );
 };
+
+export type AdminCollectionTab = 'approved_memes' | 'deleted_memes' | 'added_tags' | 'reports_history';
+export const ADMIN_TAB_ORDER: AdminCollectionTab[] = [
+  'approved_memes',
+  'deleted_memes',
+  'added_tags',
+  'reports_history',
+];
+export const PROFILE_TAB_ORDER: ProfileCollectionTab[] = ['uploaded', 'starred', 'saved'];
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBackToHome,
@@ -182,6 +507,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [draftAvatarEmoji, setDraftAvatarEmoji] = useState(avatarEmoji);
   const [draftAvatarBg, setDraftAvatarBg] = useState(avatarBg);
 
+  // Profile Background Pattern & Color Theme State
+  const [profileBgPattern, setProfileBgPattern] = useState<ProfileBgPattern>('sunburst');
+  const [profileBgThemeId, setProfileBgThemeId] = useState<string>('ocean_blue');
+  const [draftBgPattern, setDraftBgPattern] = useState<ProfileBgPattern>('sunburst');
+  const [draftBgThemeId, setDraftBgThemeId] = useState<string>('ocean_blue');
+
+  useEffect(() => {
+    getStoredBgSettings().then(({ pattern, themeId }) => {
+      setProfileBgPattern(pattern);
+      setProfileBgThemeId(themeId);
+      setDraftBgPattern(pattern);
+      setDraftBgThemeId(themeId);
+    });
+  }, []);
+
   // Settings (Gear Icon) Modal State (Password change, notifications, email, etc.)
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
   const [emailAddress, setEmailAddress] = useState('enes@memeini.app');
@@ -192,15 +532,83 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
+  // Notifications (Bell Icon) Modal State & List
+  const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
+  const [notificationsList, setNotificationsList] = useState<
+    {
+      id: string;
+      type: 'tag_approved' | 'meme_approved' | 'rating' | 'delete_request' | 'system';
+      title: string;
+      message: string;
+      time: string;
+      isRead: boolean;
+    }[]
+  >([
+    {
+      id: 'notif-1',
+      type: 'tag_approved',
+      title: 'Etiket Önerin Onaylandı! 🏷️',
+      message: 'Önerdiğin "#yazılımcı" etiketi onaylandı ve meme detayına eklendi.',
+      time: '15 dk önce',
+      isRead: false,
+    },
+    {
+      id: 'notif-2',
+      type: 'meme_approved',
+      title: 'Meme Keşfete Çıktı! 🎉',
+      message: 'Yüklediğin meme moderatör onayından geçerek ana akışta yerini aldı.',
+      time: '2 saat önce',
+      isRead: false,
+    },
+    {
+      id: 'notif-3',
+      type: 'rating',
+      title: 'Yeni Yıldız Puanı ⭐',
+      message: 'Paylaştığın meme bir kullanıcıdan 5 yıldız puanı aldı!',
+      time: '1 gün önce',
+      isRead: true,
+    },
+    {
+      id: 'notif-4',
+      type: 'system',
+      title: "Meme'ini Bul'a Hoş Geldin! 👋",
+      message: 'En komik memeleri keşfet, oyla ve kendi koleksiyonunu oluştur.',
+      time: '3 gün önce',
+      isRead: true,
+    },
+  ]);
+
+  const unreadNotificationsCount = useMemo(
+    () => notificationsList.filter((n) => !n.isRead).length,
+    [notificationsList]
+  );
+
+  const handleOpenNotifications = () => {
+    setNotificationsModalVisible(true);
+  };
+
+  const handleMarkAllNotificationsAsRead = () => {
+    setNotificationsList((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  };
+
+  const handleToggleNotificationRead = (id: string) => {
+    setNotificationsList((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: !n.isRead } : n))
+    );
+  };
+
+  const handleDeleteNotification = (id: string) => {
+    setNotificationsList((prev) => prev.filter((n) => n.id !== id));
+  };
+
+  const handleClearAllNotifications = () => {
+    setNotificationsList([]);
+  };
+
   const isAdmin = currentUser?.role === 'ADMIN';
 
-  type AdminCollectionTab = 'approved_memes' | 'deleted_memes' | 'added_tags' | 'reports_history';
-  const ADMIN_TAB_ORDER: AdminCollectionTab[] = [
-    'approved_memes',
-    'deleted_memes',
-    'added_tags',
-    'reports_history',
-  ];
+  // Multi-select tag filters in profile
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   // Active Collection Tab ('uploaded' | 'starred' | 'saved')
   const [activeCollectionTab, setActiveCollectionTab] =
@@ -211,13 +619,48 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Admin History State
   const [adminHistory, setAdminHistory] = useState<AdminHistory | null>(null);
   const [isLoadingAdminHistory, setIsLoadingAdminHistory] = useState(false);
+  const [adminPreviewMedia, setAdminPreviewMedia] = useState<{
+    url: string;
+    title: string;
+    isVideo: boolean;
+  } | null>(null);
 
   const fetchAdminHistory = useCallback(async () => {
     if (!isAdmin) return;
     setIsLoadingAdminHistory(true);
     try {
       const data = await adminApi.getHistory();
-      setAdminHistory(data);
+      if (data) {
+        const normalized: AdminHistory = {
+          ...data,
+          approvedMemes: (data.approvedMemes || []).map((m) => ({
+            ...m,
+            mediaUrl: resolveMediaUrl(m.mediaUrl),
+            thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+          })),
+          deletedMemes: (data.deletedMemes || []).map((item) => ({
+            ...item,
+            meme: item.meme
+              ? { ...item.meme, mediaUrl: resolveMediaUrl(item.meme.mediaUrl) }
+              : item.meme,
+          })),
+          addedTags: (data.addedTags || []).map((item) => ({
+            ...item,
+            meme: item.meme
+              ? { ...item.meme, mediaUrl: resolveMediaUrl(item.meme.mediaUrl) }
+              : item.meme,
+          })),
+          reportsHistory: (data.reportsHistory || []).map((item) => ({
+            ...item,
+            meme: item.meme
+              ? { ...item.meme, mediaUrl: resolveMediaUrl(item.meme.mediaUrl) }
+              : item.meme,
+          })),
+        };
+        setAdminHistory(normalized);
+      } else {
+        setAdminHistory(data);
+      }
     } catch (err) {
       console.warn('Admin history fetch error:', err);
     } finally {
@@ -225,11 +668,83 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
   }, [isAdmin]);
 
-  useEffect(() => {
-    if (isAdmin) {
-      fetchAdminHistory();
+  const isVideoUrl = (url?: string, mediaType?: string) => {
+    if (mediaType && mediaType.toLowerCase() === 'video') return true;
+    if (!url) return false;
+    return Boolean(extractYouTubeVideoId(url)) || /\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(url);
+  };
+
+  const renderAdminHistoryThumb = (
+    mediaUrl?: string,
+    thumbnailUrl?: string | null,
+    title?: string
+  ) => {
+    const resolved = resolveMediaUrl(mediaUrl);
+    const resolvedThumb = thumbnailUrl ? resolveMediaUrl(thumbnailUrl) : '';
+    const ytId = extractYouTubeVideoId(resolved);
+    const isVideo = isVideoUrl(resolved);
+
+    const openPreview = () => {
+      if (!resolved) return;
+      setAdminPreviewMedia({
+        url: resolved,
+        title: title || 'Önizleme',
+        isVideo,
+      });
+    };
+
+    if (isVideo) {
+      const posterUri = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : resolvedThumb;
+      return (
+        <Pressable
+          onPress={openPreview}
+          style={[
+            styles.historyThumb as any,
+            { backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+          ]}
+        >
+          {posterUri ? (
+            <ExpoImage
+              source={{ uri: posterUri }}
+              style={styles.historyThumb as any}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
+            />
+          ) : null}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              width: 30,
+              height: 30,
+              borderRadius: 15,
+              backgroundColor: CARTOON_COLORS.yellow,
+              borderWidth: 2,
+              borderColor: '#000000',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingLeft: 2,
+            }}
+          >
+            <Play size={14} color="#000000" fill={CARTOON_COLORS.yellow} strokeWidth={2.5} />
+          </View>
+        </Pressable>
+      );
     }
-  }, [isAdmin, fetchAdminHistory]);
+
+    return (
+      <Pressable onPress={openPreview}>
+        <ExpoImage
+          source={{ uri: resolvedThumb || resolved }}
+          style={styles.historyThumb as any}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={150}
+        />
+      </Pressable>
+    );
+  };
 
   const formatActionDateTime = (isoString?: string) => {
     if (!isoString) return '';
@@ -251,7 +766,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [pageScrollEnabled, setPageScrollEnabled] = useState(true);
 
   // SwiftUI TabsPickerStyle animated thumb & drag gesture navigation
-  const TAB_ORDER: ProfileCollectionTab[] = ['uploaded', 'starred', 'saved'];
   const tabAnim = useRef(new Animated.Value(0)).current;
   const activeTabRef = useRef<string>(isAdmin ? 'approved_memes' : 'uploaded');
   const touchDownTabRef = useRef<string>(isAdmin ? 'approved_memes' : 'uploaded');
@@ -259,8 +773,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [segmentsWidth, setSegmentsWidth] = useState(0);
   const segmentsWidthRef = useRef(0);
 
-  const switchCollectionTab = (nextTab: string) => {
-    const order: string[] = isAdmin ? ADMIN_TAB_ORDER : TAB_ORDER;
+  const switchCollectionTab = useCallback((nextTab: string) => {
+    const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
     const targetIdx = order.indexOf(nextTab);
     if (targetIdx === -1) return;
     activeTabRef.current = nextTab;
@@ -277,7 +791,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       friction: 8,
       tension: 80,
     }).start();
-  };
+  }, [isAdmin, tabAnim]);
 
   // Dragging finger directly along the SwiftUI TabsPickerStyle segmented bar
   const pickerPanResponder = useMemo(
@@ -295,7 +809,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onShouldBlockNativeResponder: () => true,
         onPanResponderGrant: () => {
           setPageScrollEnabled(false);
-          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : TAB_ORDER;
+          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
           const startTab = touchDownTabRef.current || activeTabRef.current;
           const startIdx = order.indexOf(startTab);
           dragStartIdxRef.current = startIdx >= 0 ? startIdx : 0;
@@ -325,32 +839,89 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           const segW = totalW / count;
           const rawIdx = dragStartIdxRef.current + gestureState.dx / segW;
           const snappedIdx = Math.round(Math.max(0, Math.min(count - 1, rawIdx)));
-          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : TAB_ORDER;
+          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
           switchCollectionTab(order[snappedIdx]);
         },
         onPanResponderTerminate: () => {
           setPageScrollEnabled(true);
-          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : TAB_ORDER;
+          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
           const currentIdx = order.indexOf(activeTabRef.current);
           switchCollectionTab(order[currentIdx >= 0 ? currentIdx : 0]);
         },
       }),
-    [isAdmin]
+    [isAdmin, switchCollectionTab, tabAnim]
   );
 
-  // Multi-select tag filters in profile
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-
-  // Local version counter when MOCK_MEMES is updated
-  const [memesRevision, setMemesRevision] = useState(0);
-
   // User's star ratings map (memeId -> 1..5 stars)
-  const [userStarRatings, setUserStarRatings] = useState<Record<string, number>>({
-    '1': 5,
-    '3': 5,
-    '7': 4,
-    '9': 5,
-  });
+  const [userStarRatings, setUserStarRatings] = useState<Record<string, number>>({});
+
+  // Real user collections from backend API
+  const [liveUploadedMemes, setLiveUploadedMemes] = useState<MemeItem[]>([]);
+  const [liveStarredMemes, setLiveStarredMemes] = useState<MemeItem[]>([]);
+  const [liveSavedMemes, setLiveSavedMemes] = useState<MemeItem[]>([]);
+  const [isRefreshingCollections, setIsRefreshingCollections] = useState(false);
+
+  const hasLoadedCollectionsRef = useRef(false);
+
+  const fetchUserCollections = useCallback(async () => {
+    if (!currentUser || isAdmin) return;
+    try {
+      const [upRes, stRes, svRes] = await Promise.all([
+        usersApi.getUploadedMemes().catch(() => []),
+        usersApi.getStarredMemes().catch(() => []),
+        usersApi.getSavedMemes().catch(() => []),
+      ]);
+      const normalizeList = (res: any): MemeItem[] => {
+        const arr = Array.isArray(res) ? res : res?.data || [];
+        return arr.map((m: any) => ({
+          ...m,
+          imageUrl: resolveMediaUrl(m.imageUrl || m.mediaUrl),
+          thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+        }));
+      };
+      const up = normalizeList(upRes);
+      const st = normalizeList(stRes);
+      const sv = normalizeList(svRes);
+
+      hasLoadedCollectionsRef.current = true;
+      setLiveUploadedMemes(up);
+      setLiveStarredMemes(st);
+      setLiveSavedMemes(sv);
+
+      const starMap: Record<string, number> = {};
+      for (const item of st) {
+        if ((item as any).userScore) {
+          starMap[item.id] = (item as any).userScore;
+        } else if ((item as any).userRating) {
+          starMap[item.id] = (item as any).userRating;
+        }
+      }
+      setUserStarRatings(starMap);
+    } catch (err) {
+      console.warn('Profile collections error:', err);
+    } finally {
+      setIsRefreshingCollections(false);
+    }
+  }, [currentUser, isAdmin]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isAdmin) {
+        fetchAdminHistory();
+      } else {
+        fetchUserCollections();
+      }
+    }, [isAdmin, fetchAdminHistory, fetchUserCollections])
+  );
+
+  const onRefreshProfile = useCallback(() => {
+    setIsRefreshingCollections(true);
+    if (isAdmin) {
+      fetchAdminHistory();
+    } else {
+      fetchUserCollections();
+    }
+  }, [isAdmin, fetchAdminHistory, fetchUserCollections]);
 
   // Memes awaiting system approval for deletion
   const [pendingDeleteMemeIds, setPendingDeleteMemeIds] = useState<string[]>([]);
@@ -377,7 +948,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [suggestTagError, setSuggestTagError] = useState<string | null>(null);
 
   useEffect(() => {
-    MOCK_MEMES.forEach((meme) => {
+    const allItems = [...liveUploadedMemes, ...liveStarredMemes, ...liveSavedMemes, ...MOCK_MEMES];
+    allItems.forEach((meme) => {
       if (!measuredRatios[meme.id] && meme.imageUrl) {
         Image.getSize(
           meme.imageUrl,
@@ -392,25 +964,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         );
       }
     });
-  }, [measuredRatios, memesRevision]);
+  }, [measuredRatios, liveUploadedMemes, liveStarredMemes, liveSavedMemes]);
 
   // 1) Memes uploaded by current user
   const uploadedMemes = useMemo(() => {
-    const cleanUser = userNickname.replace(/^@+/, '').trim().toLowerCase();
-    return MOCK_MEMES.filter(
-      (m) => m.uploaderNickname.replace(/^@+/, '').trim().toLowerCase() === cleanUser
-    );
-  }, [userNickname, memesRevision]);
+    return liveUploadedMemes;
+  }, [liveUploadedMemes]);
 
   // 2) Memes rated with stars by current user
   const starredMemes = useMemo(() => {
-    return MOCK_MEMES.filter((m) => (userStarRatings[m.id] || 0) > 0);
-  }, [userStarRatings, memesRevision]);
+    return liveStarredMemes;
+  }, [liveStarredMemes]);
 
   // 3) Memes saved by current user (Kaydedilme)
   const savedMemes = useMemo(() => {
-    return MOCK_MEMES.filter((m) => savedMemeIds.includes(m.id));
-  }, [savedMemeIds, memesRevision]);
+    return liveSavedMemes;
+  }, [liveSavedMemes]);
 
   // Active tab's base meme list
   const baseCollectionMemes = useMemo(() => {
@@ -468,12 +1037,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     return Math.floor((containerMax - 12) / 2);
   }, [windowWidth]);
 
-  const getPinHeight = (meme: MemeItem): number => {
-    const ratio = measuredRatios[meme.id] || meme.aspectRatio || 0.85;
-    const clampedRatio = Math.max(0.55, Math.min(1.45, ratio));
-    const rawHeight = Math.round(columnWidth / clampedRatio);
-    return Math.max(122, Math.min(285, rawHeight));
-  };
+  const getPinHeight = useCallback(
+    (meme: MemeItem): number => {
+      const ratio = measuredRatios[meme.id] || meme.aspectRatio || 0.85;
+      const clampedRatio = Math.max(0.55, Math.min(1.45, ratio));
+      const rawHeight = Math.round(columnWidth / clampedRatio);
+      return Math.max(122, Math.min(285, rawHeight));
+    },
+    [measuredRatios, columnWidth]
+  );
 
   const { leftColumn, rightColumn } = useMemo(() => {
     const left: MemeItem[] = [];
@@ -492,7 +1064,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       }
     }
     return { leftColumn: left, rightColumn: right };
-  }, [displayedMemes, measuredRatios, columnWidth]);
+  }, [displayedMemes, getPinHeight]);
 
   const handleToggleTagFilter = (tag: string) => {
     const cleanTag = tag.replace(/^#+/, '').trim();
@@ -510,11 +1082,52 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setDetailModalVisible(true);
   };
 
-  const handleRateMeme = (memeId: string, newRating: number) => {
+  const handleRateMeme = async (memeId: string, newRating: number) => {
+    const applyBackendRating = (res: any) => {
+      if (res && typeof res.rating === 'number') {
+        const updateList = (list: MemeItem[]) =>
+          list.map((m) =>
+            m.id === memeId
+              ? {
+                  ...m,
+                  rating: res.rating,
+                  ratingCount: typeof res.ratingCount === 'number' ? res.ratingCount : m.ratingCount,
+                }
+              : m
+          );
+        setLiveUploadedMemes(updateList);
+        setLiveStarredMemes(updateList);
+        setLiveSavedMemes(updateList);
+      }
+    };
+
+    if (newRating === 0) {
+      setUserStarRatings((prev) => {
+        const next = { ...prev };
+        delete next[memeId];
+        return next;
+      });
+      setLiveStarredMemes((prev) => prev.filter((m) => m.id !== memeId));
+      try {
+        const res = await memesApi.rateMeme(memeId, 0);
+        applyBackendRating(res);
+      } catch (err) {
+        console.warn('Profile unstar error:', err);
+        fetchUserCollections();
+      }
+      return;
+    }
+
     setUserStarRatings((prev) => ({
       ...prev,
       [memeId]: newRating,
     }));
+    try {
+      const res = await memesApi.rateMeme(memeId, newRating);
+      applyBackendRating(res);
+    } catch (err) {
+      console.warn('Profile rate error:', err);
+    }
   };
 
   const handleRequestDeleteMeme = (meme: MemeItem) => {
@@ -525,11 +1138,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setDeleteRequestModalVisible(true);
   };
 
-  const handleSubmitDeleteRequest = () => {
+  const handleSubmitDeleteRequest = async () => {
     setPendingDeleteMemeIds((prev) =>
       prev.includes(selectedMeme.id) ? prev : [...prev, selectedMeme.id]
     );
     setDeleteRequestModalVisible(false);
+    try {
+      await memesApi.deleteRequest(selectedMeme.id, selectedDeleteReason, deleteNote);
+    } catch (err) {
+      console.warn('Delete request api error:', err);
+    }
     Alert.alert(
       'Silme Talebi İletildi ⏳',
       `"${selectedMeme.title}" başlıklı meme için silme talebiniz sistem onayına gönderildi. İncelenip onaylandığında yayından kaldırılacaktır.`
@@ -557,6 +1175,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setDraftBio(bioText);
     setDraftAvatarEmoji(avatarEmoji);
     setDraftAvatarBg(avatarBg);
+    setDraftBgPattern(profileBgPattern);
+    setDraftBgThemeId(profileBgThemeId);
     setEditModalVisible(true);
   };
 
@@ -580,14 +1200,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         }
       });
       onUpdateNickname(cleanHandle);
-      setMemesRevision((r) => r + 1);
+      fetchUserCollections();
     }
 
     setDisplayName(draftDisplayName.trim() || 'Meme Avcısı');
     setBioText(draftBio.trim() || 'Her duruma uygun bir meme mutlaka vardır 🎯');
     setAvatarEmoji(draftAvatarEmoji);
     setAvatarBg(draftAvatarBg);
+    setProfileBgPattern(draftBgPattern);
+    setProfileBgThemeId(draftBgThemeId);
+    saveStoredBgSettings(draftBgPattern, draftBgThemeId);
     setEditModalVisible(false);
+
+    if (currentUser) {
+      usersApi.updateProfile({
+        displayName: draftDisplayName.trim(),
+        bio: draftBio.trim(),
+        avatarEmoji: draftAvatarEmoji,
+        avatarBg: draftAvatarBg,
+      }).catch((err) => console.warn('Profile update error:', err));
+    }
   };
 
   const handleOpenSettings = () => {
@@ -700,12 +1332,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const getFormattedRating = (meme: MemeItem): string => {
+    const baseRating = typeof meme.rating === 'number' ? meme.rating : 0;
+    const count = typeof meme.ratingCount === 'number' ? meme.ratingCount : 0;
     const userRated = userStarRatings[meme.id];
-    const baseRating = meme.rating || 4.5;
-    const count = meme.ratingCount || 25;
     const finalScore =
-      userRated !== undefined
-        ? (baseRating * count + userRated) / (count + 1)
+      count === 0 && userRated !== undefined && userRated > 0
+        ? userRated
         : baseRating;
     return finalScore.toFixed(1).replace('.', ',');
   };
@@ -714,19 +1346,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const activeMemeRating =
     userStarRatings[activeMeme.id] !== undefined
       ? userStarRatings[activeMeme.id]
-      : Math.round(activeMeme.rating || 4);
+      : Math.round(activeMeme.rating ?? 0);
   const isActiveMemeSaved = savedMemeIds.includes(activeMeme.id);
   const isOwnMeme =
     activeMeme.uploaderNickname.replace(/^@+/, '').trim().toLowerCase() ===
     userNickname.replace(/^@+/, '').trim().toLowerCase();
-  const isPendingDelete = pendingDeleteMemeIds.includes(activeMeme.id);
+  const isPendingUpload = activeMeme.status === 'PENDING';
+  const isPendingDelete =
+    pendingDeleteMemeIds.includes(activeMeme.id) || activeMeme.status === 'PENDING_DELETE';
 
   // Exact Masonry Pin design matching ExploreScreen.tsx
   const renderMasonryPin = (meme: MemeItem) => {
     const cardHeight = getPinHeight(meme);
     const formattedAvg = getFormattedRating(meme);
     const itemUploader = `@${meme.uploaderNickname || 'anonim'}`;
-    const isMemePendingDelete = pendingDeleteMemeIds.includes(meme.id);
+    const isMemePendingUpload = meme.status === 'PENDING';
+    const isMemePendingDelete =
+      pendingDeleteMemeIds.includes(meme.id) || meme.status === 'PENDING_DELETE';
+    const isVideo = isVideoUrl(meme.imageUrl, meme.mediaType);
+    const ytId = isVideo ? extractYouTubeVideoId(meme.imageUrl) : null;
 
     return (
       <View key={meme.id} style={styles.pinItemContainer}>
@@ -738,11 +1376,63 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           style={[styles.pinCardWrapper, { height: cardHeight }]}
           contentStyle={[styles.pinCardInner, { height: cardHeight }]}
         >
-          {meme.imageUrl ? (
-            <Image
-              source={{ uri: meme.imageUrl }}
+          {isVideo ? (
+            <View
+              style={{
+                width: '100%',
+                height: cardHeight,
+                backgroundColor: '#0F172A',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {ytId ? (
+                <ExpoImage
+                  source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                  style={[styles.pinCardImage, { height: cardHeight }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={150}
+                />
+              ) : meme.thumbnailUrl ? (
+                <ExpoImage
+                  source={{ uri: meme.thumbnailUrl }}
+                  style={[styles.pinCardImage, { height: cardHeight }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={150}
+                />
+              ) : null}
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: CARTOON_COLORS.yellow,
+                  borderWidth: 2.5,
+                  borderColor: '#000000',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingLeft: 3,
+                }}
+              >
+                <Play
+                  size={20}
+                  color="#000000"
+                  fill={CARTOON_COLORS.yellow}
+                  strokeWidth={2.5}
+                />
+              </View>
+            </View>
+          ) : (meme.thumbnailUrl || meme.imageUrl) ? (
+            <ExpoImage
+              source={{ uri: meme.thumbnailUrl || meme.imageUrl }}
               style={[styles.pinCardImage, { height: cardHeight }]}
-              resizeMode="cover"
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={150}
             />
           ) : null}
 
@@ -759,11 +1449,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </Text>
           </View>
 
-          {/* Pending Deletion Approval Badge (if requested) */}
-          {isMemePendingDelete && (
+          {/* Pending Approval / Deletion Badge */}
+          {(isMemePendingUpload || isMemePendingDelete) && (
             <View style={styles.pinPendingBadge} pointerEvents="none">
               <Clock size={10} color="#000000" strokeWidth={2.8} />
-              <Text style={styles.pinPendingBadgeText}>Onay Bekliyor</Text>
+              <Text style={styles.pinPendingBadgeText}>
+                {isMemePendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
+              </Text>
             </View>
           )}
 
@@ -797,16 +1489,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   return (
-    <View style={[styles.safeArea, { paddingTop: topInset }]}>
-      <SunburstBackground />
+    <View
+      style={[
+        styles.safeArea,
+        {
+          paddingTop: topInset,
+          backgroundColor:
+            (PROFILE_BG_THEMES.find((t) => t.id === profileBgThemeId) || PROFILE_BG_THEMES[0]).dark,
+        },
+      ]}
+    >
+      <ProfileCustomBackground pattern={profileBgPattern} themeId={profileBgThemeId} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         scrollEnabled={pageScrollEnabled}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshingCollections}
+            onRefresh={onRefreshProfile}
+            tintColor={CARTOON_COLORS.orange}
+            colors={[CARTOON_COLORS.orange]}
+          />
+        }
       >
-        {/* Top Bar: Back Button + Centered "Meme'ini Bul" at same height + Gear Icon Only on Right */}
+        {/* Top Bar: Back Button + Centered "Meme'ini Bul" + Bell & Settings on Right */}
         <View style={styles.topHeaderRow}>
           <Pressable onPress={onBackToHome} style={styles.backBtn}>
             <CartoonCornerGloss size="sm" top={2.5} left={3} />
@@ -814,13 +1523,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </Pressable>
 
           <Pressable onPress={onBackToHome} style={styles.titleCenter}>
-            <ColorfulTitle fontSize={32} />
+            <ColorfulTitle fontSize={30} />
           </Pressable>
 
-          <Pressable onPress={handleOpenSettings} style={styles.settingsGearBtn}>
-            <CartoonCornerGloss size="sm" top={2.5} left={3} />
-            <Settings size={21} color="#000000" strokeWidth={2.8} />
-          </Pressable>
+          <View style={styles.headerRightActions}>
+            <Pressable
+              onPress={handleOpenNotifications}
+              style={styles.notificationBellBtn}
+            >
+              <CartoonCornerGloss size="sm" top={2.5} left={3} />
+              <Bell size={20} color="#000000" strokeWidth={2.8} />
+              {unreadNotificationsCount > 0 && (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>
+                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+
+            <Pressable onPress={handleOpenSettings} style={styles.settingsGearBtn}>
+              <CartoonCornerGloss size="sm" top={2.5} left={3} />
+              <Settings size={21} color="#000000" strokeWidth={2.8} />
+            </Pressable>
+          </View>
         </View>
 
         {/* Cartoon User Profile Identity Card */}
@@ -1202,7 +1928,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     contentStyle={styles.historyCardContent}
                   >
                     <View style={styles.historyRow}>
-                      <Image source={{ uri: m.mediaUrl }} style={styles.historyThumb as any} />
+                      {m.mediaUrl ? (
+                        renderAdminHistoryThumb(m.mediaUrl, m.thumbnailUrl, m.title)
+                      ) : (
+                        <View style={[styles.historyThumb as any, { backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' }]}>
+                          <CheckCircle2 size={20} color="#94A3B8" />
+                        </View>
+                      )}
                       <View style={styles.historyInfo}>
                         <View style={styles.historyBadgeRow}>
                           <View style={[styles.historyStatusPill, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' }]}>
@@ -1249,7 +1981,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   >
                     <View style={styles.historyRow}>
                       {item.meme?.mediaUrl ? (
-                        <Image source={{ uri: item.meme.mediaUrl }} style={styles.historyThumb as any} />
+                        renderAdminHistoryThumb(
+                          item.meme.mediaUrl,
+                          (item.meme as any).thumbnailUrl,
+                          item.meme.title
+                        )
                       ) : (
                         <View style={[styles.historyThumb, { backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' }]}>
                           <Trash2 size={24} color="#DC2626" />
@@ -1306,7 +2042,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     contentStyle={styles.historyCardContent}
                   >
                     <View style={styles.historyRow}>
-                      <Image source={{ uri: item.meme.mediaUrl }} style={styles.historyThumb as any} />
+                      {renderAdminHistoryThumb(
+                        item.meme.mediaUrl,
+                        (item.meme as any).thumbnailUrl,
+                        item.meme.title
+                      )}
                       <View style={styles.historyInfo}>
                         <View style={styles.historyBadgeRow}>
                           <View style={[styles.historyStatusPill, { backgroundColor: '#E0F2FE', borderColor: '#7DD3FC' }]}>
@@ -1357,7 +2097,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         contentStyle={styles.historyCardContent}
                       >
                         <View style={styles.historyRow}>
-                          <Image source={{ uri: rep.meme.mediaUrl }} style={styles.historyThumb as any} />
+                          {renderAdminHistoryThumb(
+                            rep.meme.mediaUrl,
+                            (rep.meme as any).thumbnailUrl,
+                            rep.meme.title
+                          )}
                           <View style={styles.historyInfo}>
                             <View style={styles.historyBadgeRow}>
                               <View
@@ -1473,8 +2217,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         ? onOpenAddMeme(selectedTags[0] || '')
                         : onTabPress('explore')
                     }
-                    bgColor={CARTOON_COLORS.green}
-                    icon={<Plus size={16} color="#000000" strokeWidth={3} />}
+                    bgColor={activeCollectionTab === 'uploaded' ? CARTOON_COLORS.green : CARTOON_COLORS.cyan}
+                    icon={
+                      activeCollectionTab === 'uploaded' ? (
+                        <Plus size={16} color="#000000" strokeWidth={3} />
+                      ) : (
+                        <Compass size={17} color="#000000" strokeWidth={2.8} />
+                      )
+                    }
                     borderRadius={16}
                     shadowSize={3}
                     style={{ alignSelf: 'center', marginTop: 10, marginBottom: 6 }}
@@ -1688,6 +2438,197 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Notifications (Bell Icon) Modal */}
+      <Modal
+        visible={notificationsModalVisible}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setNotificationsModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.reportOverlay}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setNotificationsModalVisible(false)}
+          />
+          <View style={styles.reportCardWrapper}>
+            <View style={styles.reportCardShadow} pointerEvents="none" />
+            <View style={styles.reportCardBody}>
+              <View style={styles.reportHeaderRow}>
+                <View style={styles.reportHeaderTitleGroup}>
+                  <View
+                    style={[
+                      styles.reportBadgeIcon,
+                      { backgroundColor: CARTOON_COLORS.yellow },
+                    ]}
+                  >
+                    <Bell size={16} color="#000000" strokeWidth={2.8} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.reportModalTitle}>Bildirimler</Text>
+                    <Text style={styles.reportModalSubtitle}>
+                      {unreadNotificationsCount > 0
+                        ? `${unreadNotificationsCount} okunmamış bildirim`
+                        : 'Tüm bildirimler okundu'}
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => setNotificationsModalVisible(false)}
+                  style={styles.reportCloseBtn}
+                >
+                  <X size={18} color="#000000" strokeWidth={2.8} />
+                </Pressable>
+              </View>
+
+              {notificationsList.length > 0 && (
+                <View style={styles.notifActionBar}>
+                  {unreadNotificationsCount > 0 ? (
+                    <Pressable
+                      onPress={handleMarkAllNotificationsAsRead}
+                      style={styles.notifActionBtn}
+                    >
+                      <Check size={13} color="#000000" strokeWidth={3} />
+                      <Text style={styles.notifActionText}>Tümünü Okundu Say</Text>
+                    </Pressable>
+                  ) : (
+                    <View style={{ flex: 1 }} />
+                  )}
+
+                  <Pressable
+                    onPress={handleClearAllNotifications}
+                    style={styles.notifActionBtn}
+                  >
+                    <Trash2 size={13} color="#EF4444" strokeWidth={2.6} />
+                    <Text style={[styles.notifActionText, { color: '#EF4444' }]}>
+                      Temizle
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              <ScrollView
+                style={styles.reportScrollArea}
+                contentContainerStyle={styles.reportScrollContent}
+                showsVerticalScrollIndicator={false}
+              >
+                {notificationsList.length === 0 ? (
+                  <CartoonCard
+                    borderRadius={18}
+                    shadowOffset={3}
+                    bgColor={CARTOON_COLORS.pastelYellow}
+                    style={{ width: '100%', marginVertical: 14 }}
+                    contentStyle={{ padding: 18, alignItems: 'center' }}
+                  >
+                    <Bell size={32} color="#000000" strokeWidth={2.4} style={{ marginBottom: 8 }} />
+                    <Text style={styles.emptyStateTitle}>Henüz Bildirim Yok!</Text>
+                    <Text style={[styles.emptyStateDesc, { textAlign: 'center' }]}>
+                      Yeni etiket onayları, meme değerlendirmeleri ve duyurular burada görünecektir.
+                    </Text>
+                  </CartoonCard>
+                ) : (
+                  notificationsList.map((item) => {
+                    const isTag = item.type === 'tag_approved';
+                    const isMeme = item.type === 'meme_approved';
+                    const isRating = item.type === 'rating';
+
+                    const badgeBg = isTag
+                      ? CARTOON_COLORS.cyan
+                      : isMeme
+                      ? CARTOON_COLORS.green
+                      : isRating
+                      ? CARTOON_COLORS.yellow
+                      : CARTOON_COLORS.pastelPink;
+
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => handleToggleNotificationRead(item.id)}
+                        style={[
+                          styles.notifItemCard,
+                          !item.isRead && styles.notifItemUnread,
+                        ]}
+                      >
+                        <View style={[styles.notifItemIconBadge, { backgroundColor: badgeBg }]}>
+                          {isTag ? (
+                            <Tag size={14} color="#000000" strokeWidth={2.8} />
+                          ) : isMeme ? (
+                            <CheckCircle2 size={14} color="#000000" strokeWidth={2.8} />
+                          ) : isRating ? (
+                            <Star size={14} color="#000000" strokeWidth={2.8} fill="#000000" />
+                          ) : (
+                            <Info size={14} color="#000000" strokeWidth={2.8} />
+                          )}
+                        </View>
+
+                        <View style={styles.notifItemContent}>
+                          <View style={styles.notifItemTopRow}>
+                            <Text style={styles.notifItemTitle} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                            {!item.isRead && <View style={styles.notifUnreadDot} />}
+                          </View>
+                          <Text style={styles.notifItemMessage}>{item.message}</Text>
+                          <View style={styles.notifItemBottomRow}>
+                            <View style={styles.notifTimeRow}>
+                              <Clock size={11} color="#64748B" />
+                              <Text style={styles.notifTimeText}>{item.time}</Text>
+                            </View>
+
+                            <Pressable
+                              hitSlop={8}
+                              onPress={() => handleDeleteNotification(item.id)}
+                              style={styles.notifDeleteMiniBtn}
+                            >
+                              <X size={13} color="#94A3B8" strokeWidth={2.6} />
+                            </Pressable>
+                          </View>
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                )}
+
+                {/* Bildirim Ayarı Toggle */}
+                <Pressable
+                  onPress={() => {
+                    const nextVal = !notificationsEnabled;
+                    setNotificationsEnabled(nextVal);
+                    if (currentUser) {
+                      usersApi.updateProfile({ notificationsEnabled: nextVal }).catch(() => {});
+                    }
+                  }}
+                  style={[styles.notificationToggleRow, { marginTop: 12, marginBottom: 4 }]}
+                >
+                  <View style={styles.notificationLabelGroup}>
+                    <Bell size={16} color="#000000" strokeWidth={2.8} />
+                    <Text style={styles.notificationToggleText}>
+                      Etiket & Onay Bildirimleri
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.togglePill,
+                      notificationsEnabled
+                        ? { backgroundColor: CARTOON_COLORS.green }
+                        : { backgroundColor: '#CBD5E1' },
+                    ]}
+                  >
+                    <Text style={styles.togglePillText}>
+                      {notificationsEnabled ? 'AÇIK' : 'KAPALI'}
+                    </Text>
+                  </View>
+                </Pressable>
+              </ScrollView>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       {/* Edit Profile Modal */}
       <Modal
         visible={editModalVisible}
@@ -1734,6 +2675,136 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
+                {/* Canlı Önizleme Kartı */}
+                <View style={styles.bgPreviewContainer}>
+                  <View style={styles.bgPreviewBox}>
+                    <ProfileCustomBackground
+                      pattern={draftBgPattern}
+                      themeId={draftBgThemeId}
+                      previewMode
+                    />
+                    <View style={styles.bgPreviewOverlay}>
+                      <View
+                        style={[
+                          styles.avatarCircle,
+                          {
+                            backgroundColor: draftAvatarBg,
+                            width: 44,
+                            height: 44,
+                            borderRadius: 22,
+                            borderWidth: 2,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 22 }}>{draftAvatarEmoji}</Text>
+                      </View>
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <Text style={styles.bgPreviewName} numberOfLines={1}>
+                          {draftDisplayName || 'Meme Sever'}
+                        </Text>
+                        <Text style={styles.bgPreviewHandle}>@{draftHandle || 'kullanici'}</Text>
+                      </View>
+                      <View style={styles.bgPreviewBadge}>
+                        <Sparkles size={11} color="#000000" strokeWidth={3} />
+                        <Text style={styles.bgPreviewBadgeText}>
+                          {PROFILE_PATTERNS.find((p) => p.id === draftBgPattern)?.name}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Arka Plan Deseni */}
+                <View style={styles.sectionHeaderWithIcon}>
+                  <Sparkles size={15} color="#000000" strokeWidth={2.8} />
+                  <Text style={styles.reportSectionLabel}>Arka Plan Deseni</Text>
+                </View>
+                <View style={styles.patternGrid}>
+                  {PROFILE_PATTERNS.map((item) => {
+                    const isSelected = draftBgPattern === item.id;
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => setDraftBgPattern(item.id)}
+                        style={[
+                          styles.patternOptionCard,
+                          isSelected && styles.patternOptionCardSelected,
+                        ]}
+                      >
+                        <Text style={styles.patternEmoji}>{item.emoji}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.patternName,
+                              isSelected && styles.patternNameSelected,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {item.name}
+                          </Text>
+                          <Text style={styles.patternDesc} numberOfLines={1}>
+                            {item.description}
+                          </Text>
+                        </View>
+                        {isSelected && (
+                          <View style={styles.patternCheckCircle}>
+                            <Check size={11} color="#000000" strokeWidth={3.5} />
+                          </View>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* Arka Plan Rengi */}
+                <View style={styles.sectionHeaderWithIcon}>
+                  <Palette size={15} color="#000000" strokeWidth={2.8} />
+                  <Text style={styles.reportSectionLabel}>Arka Plan Rengi</Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.bgThemeScrollContent}
+                >
+                  {PROFILE_BG_THEMES.map((theme) => {
+                    const isSelected = draftBgThemeId === theme.id;
+                    return (
+                      <Pressable
+                        key={theme.id}
+                        onPress={() => setDraftBgThemeId(theme.id)}
+                        style={styles.bgThemeBtnWrapper}
+                      >
+                        <View
+                          style={[
+                            styles.bgThemeCircle,
+                            { backgroundColor: theme.primary },
+                            isSelected && styles.bgThemeCircleSelected,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.bgThemeInnerHalf,
+                              { backgroundColor: theme.middle },
+                            ]}
+                          />
+                          {isSelected && (
+                            <Check size={14} color="#FFFFFF" strokeWidth={3.5} />
+                          )}
+                        </View>
+                        <Text
+                          style={[
+                            styles.bgThemeName,
+                            isSelected && styles.bgThemeNameSelected,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {theme.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
                 <Text style={styles.reportSectionLabel}>Avatar Seç</Text>
                 <View style={styles.avatarPickerRow}>
                   {AVATAR_EMOJIS.map((emoji) => {
@@ -1851,7 +2922,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </Text>
                   <Text style={styles.detailUploaderSub} numberOfLines={1}>
                     @{activeMeme.uploaderNickname.replace(/^@+/, '')}
-                    {isPendingDelete ? ' • Silme Onayı Bekliyor ⏳' : ''}
                   </Text>
                 </View>
 
@@ -1890,26 +2960,65 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </View>
 
               {/* Meme Media Preview Card */}
-              <CartoonCard
-                onPress={() => {
-                  setDetailModalVisible(false);
-                  setFullscreenVisible(true);
-                }}
-                borderRadius={18}
-                shadowOffset={4}
-                showGloss={false}
-                style={styles.detailMediaCardWrap}
-                contentStyle={styles.detailMediaCardInner}
-              >
-                <Image
-                  source={{ uri: activeMeme.imageUrl }}
-                  style={styles.detailMediaImage}
-                  resizeMode="cover"
-                />
-                <View style={styles.expandHintIcon} pointerEvents="none">
-                  <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                </View>
-              </CartoonCard>
+              {isVideoUrl(activeMeme.imageUrl, activeMeme.mediaType) ? (
+                <CartoonCard
+                  borderRadius={18}
+                  shadowOffset={4}
+                  showGloss={false}
+                  style={styles.detailMediaCardWrap}
+                  contentStyle={styles.detailMediaCardInner}
+                >
+                  <VideoPreviewPlayer uri={activeMeme.imageUrl} height={215} />
+                  {(isPendingUpload || isPendingDelete) && (
+                    <View style={styles.pinPendingBadge} pointerEvents="none">
+                      <Clock size={10} color="#000000" strokeWidth={2.8} />
+                      <Text style={styles.pinPendingBadgeText}>
+                        {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
+                      </Text>
+                    </View>
+                  )}
+                  <Pressable
+                    onPress={() => {
+                      setDetailModalVisible(false);
+                      setFullscreenVisible(true);
+                    }}
+                    style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
+                  >
+                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                  </Pressable>
+                </CartoonCard>
+              ) : (
+                <CartoonCard
+                  onPress={() => {
+                    setDetailModalVisible(false);
+                    setFullscreenVisible(true);
+                  }}
+                  borderRadius={18}
+                  shadowOffset={4}
+                  showGloss={false}
+                  style={styles.detailMediaCardWrap}
+                  contentStyle={styles.detailMediaCardInner}
+                >
+                  <ExpoImage
+                    source={{ uri: activeMeme.imageUrl }}
+                    style={styles.detailMediaImage}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={150}
+                  />
+                  {(isPendingUpload || isPendingDelete) && (
+                    <View style={styles.pinPendingBadge} pointerEvents="none">
+                      <Clock size={10} color="#000000" strokeWidth={2.8} />
+                      <Text style={styles.pinPendingBadgeText}>
+                        {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={styles.expandHintIcon} pointerEvents="none">
+                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                  </View>
+                </CartoonCard>
+              )}
 
               {/* 5-Star Rating + Save & Share Actions (No overflow!) */}
               <View style={styles.detailActionsRow}>
@@ -2125,6 +3234,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text style={styles.fullscreenSubText} numberOfLines={1}>
                 @{activeMeme.uploaderNickname.replace(/^@+/, '')}
               </Text>
+              {(isPendingUpload || isPendingDelete) && (
+                <View
+                  style={{
+                    marginTop: 6,
+                    alignSelf: 'flex-start',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    backgroundColor: CARTOON_COLORS.yellow,
+                    borderWidth: 2,
+                    borderColor: '#000000',
+                    borderRadius: 10,
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <Clock size={11} color="#000000" strokeWidth={2.8} />
+                  <Text
+                    style={{
+                      ...CARTOON_FONTS.extraBold,
+                      fontSize: 11,
+                      color: '#000000',
+                    }}
+                  >
+                    {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı Bekliyor'}
+                  </Text>
+                </View>
+              )}
             </View>
 
             <Pressable
@@ -2136,19 +3273,40 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </Pressable>
           </View>
 
-          <Pressable
-            style={styles.fullscreenMediaArea}
-            onPress={() => setFullscreenVisible(false)}
-          >
-            <Image
-              source={{ uri: activeMeme.imageUrl }}
-              style={[
-                styles.fullscreenImage,
-                { height: windowHeight * 0.68 },
-              ]}
-              resizeMode="contain"
-            />
-          </Pressable>
+          {isVideoUrl(activeMeme.imageUrl, activeMeme.mediaType) ? (
+            <View style={styles.fullscreenMediaArea}>
+              <View
+                style={{
+                  width: '92%',
+                  borderRadius: 18,
+                  overflow: 'hidden',
+                  borderWidth: 3,
+                  borderColor: '#000000',
+                  backgroundColor: '#000000',
+                }}
+              >
+                <VideoPreviewPlayer
+                  uri={activeMeme.imageUrl}
+                  height={Math.min(windowHeight * 0.56, 380)}
+                />
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              style={styles.fullscreenMediaArea}
+              onPress={() => setFullscreenVisible(false)}
+            >
+              <ExpoImage
+                source={{ uri: activeMeme.imageUrl }}
+                style={[
+                  styles.fullscreenImage,
+                  { height: windowHeight * 0.68 },
+                ]}
+                contentFit="contain"
+                cachePolicy="memory-disk"
+              />
+            </Pressable>
+          )}
 
           <View
             style={[
@@ -2205,6 +3363,74 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               />
             </View>
           </View>
+        </View>
+      </Modal>
+
+      {/* Admin History Media & Video Preview Modal */}
+      <Modal
+        visible={Boolean(adminPreviewMedia)}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setAdminPreviewMedia(null)}
+      >
+        <View style={styles.fullscreenBackdrop}>
+          <View
+            style={[
+              styles.fullscreenTopBar,
+              { paddingTop: Math.max(insets.top + 8, 24) },
+            ]}
+          >
+            <View style={styles.fullscreenTitleBlock}>
+              <Text style={styles.fullscreenTitleText} numberOfLines={1}>
+                {adminPreviewMedia?.title}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setAdminPreviewMedia(null)}
+              style={styles.fullscreenCloseBtn}
+            >
+              <CartoonCornerGloss size="sm" top={2} left={3} />
+              <X size={22} color="#000000" strokeWidth={3} />
+            </Pressable>
+          </View>
+
+          {adminPreviewMedia?.isVideo ? (
+            <View style={styles.fullscreenMediaArea}>
+              <View
+                style={{
+                  width: '92%',
+                  borderRadius: 18,
+                  overflow: 'hidden',
+                  borderWidth: 3,
+                  borderColor: '#000000',
+                  backgroundColor: '#000000',
+                }}
+              >
+                <VideoPreviewPlayer
+                  uri={adminPreviewMedia.url}
+                  height={Math.min(windowHeight * 0.56, 360)}
+                />
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              style={styles.fullscreenMediaArea}
+              onPress={() => setAdminPreviewMedia(null)}
+            >
+              {adminPreviewMedia ? (
+                <ExpoImage
+                  source={{ uri: adminPreviewMedia.url }}
+                  style={[
+                    styles.fullscreenImage,
+                    { height: windowHeight * 0.68 },
+                  ]}
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
+                />
+              ) : null}
+            </Pressable>
+          )}
         </View>
       </Modal>
 
@@ -2610,6 +3836,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 10,
+    minHeight: 40,
   },
   backBtn: {
     width: 40,
@@ -2626,6 +3853,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     transform: [{ translateY: Platform.OS === 'ios' ? 4 : 0 }],
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  notificationBellBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    borderWidth: 1.8,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  bellBadgeText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 10,
+    color: '#FFFFFF',
+    lineHeight: 12,
   },
   settingsGearBtn: {
     width: 40,
@@ -2650,6 +3912,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
     marginBottom: 14,
+    position: 'relative',
   },
   avatarContainer: {
     width: 76,
@@ -3049,6 +4312,265 @@ const styles = StyleSheet.create({
   togglePillText: {
     ...CARTOON_FONTS.extraBold,
     fontSize: 11,
+    color: '#000000',
+  },
+  notifActionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    marginBottom: 8,
+  },
+  notifActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.05)',
+  },
+  notifActionText: {
+    ...CARTOON_FONTS.bold,
+    fontSize: 11.5,
+    color: '#000000',
+  },
+  notifItemCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#000000',
+    padding: 10,
+    marginBottom: 8,
+    gap: 10,
+  },
+  notifItemUnread: {
+    backgroundColor: CARTOON_COLORS.pastelYellow,
+    borderWidth: 2.5,
+  },
+  notifItemIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  notifItemContent: {
+    flex: 1,
+  },
+  notifItemTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  notifItemTitle: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 13.5,
+    color: '#000000',
+    flex: 1,
+    paddingRight: 6,
+  },
+  notifUnreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#EF4444',
+  },
+  notifItemMessage: {
+    ...CARTOON_FONTS.semiBold,
+    fontSize: 12,
+    color: '#334155',
+    lineHeight: 16,
+    marginBottom: 4,
+  },
+  notifItemBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  notifTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  notifTimeText: {
+    ...CARTOON_FONTS.bold,
+    fontSize: 11,
+    color: '#64748B',
+  },
+  notifDeleteMiniBtn: {
+    padding: 2,
+  },
+  /* Background Customization Preview & Selector Styles */
+  bgPreviewContainer: {
+    width: '100%',
+    marginBottom: 12,
+  },
+  bgPreviewBox: {
+    width: '100%',
+    height: 76,
+    borderRadius: 18,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    overflow: 'hidden',
+    position: 'relative',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  bgPreviewOverlay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    zIndex: 2,
+  },
+  bgPreviewName: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 14,
+    color: '#FFFFFF',
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 3,
+  },
+  bgPreviewHandle: {
+    ...CARTOON_FONTS.bold,
+    fontSize: 11,
+    color: CARTOON_COLORS.yellow,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 2,
+  },
+  bgPreviewBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#000000',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  bgPreviewBadgeText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 10.5,
+    color: '#000000',
+  },
+  sectionHeaderWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  patternGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  patternOptionCard: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#000000',
+    borderRadius: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    gap: 8,
+  },
+  patternOptionCardSelected: {
+    backgroundColor: CARTOON_COLORS.pastelYellow,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+  },
+  patternEmoji: {
+    fontSize: 18,
+  },
+  patternName: {
+    ...CARTOON_FONTS.bold,
+    fontSize: 11.5,
+    color: '#000000',
+  },
+  patternNameSelected: {
+    ...CARTOON_FONTS.extraBold,
+    color: '#000000',
+  },
+  patternDesc: {
+    ...CARTOON_FONTS.semiBold,
+    fontSize: 9.5,
+    color: '#64748B',
+  },
+  patternCheckCircle: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 1.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bgThemeScrollContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 2,
+    paddingVertical: 4,
+    marginBottom: 14,
+  },
+  bgThemeBtnWrapper: {
+    alignItems: 'center',
+    gap: 4,
+    width: 62,
+  },
+  bgThemeCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  bgThemeCircleSelected: {
+    borderWidth: 3.5,
+    transform: [{ scale: 1.1 }],
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  bgThemeInnerHalf: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: '50%',
+    opacity: 0.85,
+  },
+  bgThemeName: {
+    ...CARTOON_FONTS.bold,
+    fontSize: 10,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  bgThemeNameSelected: {
+    ...CARTOON_FONTS.extraBold,
     color: '#000000',
   },
   avatarPickerRow: {

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   Platform,
   useWindowDimensions,
-  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -14,7 +13,7 @@ interface IOSContainerProps {
 }
 
 export const IOSContainer: React.FC<IOSContainerProps> = ({ children }) => {
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
   const [currentTime, setCurrentTime] = useState('09:41');
 
   useEffect(() => {
@@ -87,7 +86,7 @@ export const IOSContainer: React.FC<IOSContainerProps> = ({ children }) => {
 const styles = StyleSheet.create({
   fullScreen: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#FFFFFF',
   },
   webWrapper: {
     flex: 1,

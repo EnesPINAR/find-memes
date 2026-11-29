@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Sharing from 'expo-sharing';
 import {
+  ArrowLeft,
   Search,
   UserCircle,
   X,
@@ -45,12 +46,14 @@ import {
 } from '../components/cartoon/CartoonUI';
 import { MemeItem } from '../types/meme';
 import { searchMemes } from '../data/mockMemes';
+import { memesApi } from '../services/api';
 
 interface SearchResultsScreenProps {
   initialQuery: string;
   onBackToHome: () => void;
   onOpenAddMeme: (tag?: string) => void;
   onTabPress: (tab: TabType) => void;
+  onOpenMemeDetective?: () => void;
   savedMemeIds?: string[];
   onToggleSaveMeme?: (memeId: string) => void;
   isAdmin?: boolean;
@@ -77,6 +80,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
   onBackToHome,
   onOpenAddMeme,
   onTabPress,
+  onOpenMemeDetective,
   savedMemeIds = [],
   onToggleSaveMeme,
   isAdmin = false,
@@ -107,12 +111,46 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
   const [suggestedTagsList, setSuggestedTagsList] = useState<string[]>([]);
   const [suggestTagError, setSuggestTagError] = useState<string | null>(null);
 
+  const lastExecutedQueryRef = useRef<string>('');
+
+  const executeSearch = useCallback(async (q: string) => {
+    const cleanQ = q.trim();
+    if (!cleanQ) return;
+    if (lastExecutedQueryRef.current.toLowerCase() === cleanQ.toLowerCase()) {
+      return;
+    }
+    try {
+      const data = await memesApi.search(cleanQ);
+      if (data && data.bestMatch) {
+        lastExecutedQueryRef.current = cleanQ;
+        setSearchData(data);
+        setCurrentBest(data.bestMatch);
+        setAlternatives(data.alternatives || []);
+        return;
+      }
+    } catch {
+      // fallback
+    }
+    lastExecutedQueryRef.current = cleanQ;
+    const fallback = searchMemes(cleanQ);
+    setSearchData(fallback);
+    setCurrentBest(fallback.bestMatch);
+    setAlternatives(fallback.alternatives);
+  }, []);
+
+  useEffect(() => {
+    if (
+      initialQuery &&
+      lastExecutedQueryRef.current.toLowerCase() !== initialQuery.trim().toLowerCase()
+    ) {
+      setQuery(initialQuery);
+      executeSearch(initialQuery);
+    }
+  }, [initialQuery, executeSearch]);
+
   const handleSearchSubmit = () => {
     if (query.trim()) {
-      const results = searchMemes(query.trim());
-      setSearchData(results);
-      setCurrentBest(results.bestMatch);
-      setAlternatives(results.alternatives);
+      executeSearch(query);
     }
   };
 
@@ -296,10 +334,17 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Top Colorful Title matching Figma positioning */}
-        <Pressable onPress={onBackToHome} style={styles.titleContainer}>
-          <ColorfulTitle fontSize={38} />
-        </Pressable>
+        {/* Top Header Row with Standard Back Button + Colorful Title */}
+        <View style={styles.topHeaderRow}>
+          <Pressable onPress={onBackToHome} style={styles.backBtn}>
+            <CartoonCornerGloss size="sm" top={2.5} left={3} />
+            <ArrowLeft size={22} color="#000000" strokeWidth={3} />
+          </Pressable>
+          <Pressable onPress={onBackToHome} style={styles.titleContainer}>
+            <ColorfulTitle fontSize={36} />
+          </Pressable>
+          <View style={{ width: 40 }} />
+        </View>
 
         {/* Cartoon 3D Search Bar */}
         <View style={styles.searchBarRow}>
@@ -331,7 +376,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
           />
         </View>
 
-        {/* If no exact meme matched the search query, show Yeni Meme Ekle card */}
+        {/* If no exact meme matched the search query, show Yeni Meme Ekle card & Meme Dedektifi */}
         {searchData.noExactMatch && (
           <CartoonCard
             borderRadius={20}
@@ -344,18 +389,31 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
               &quot;{searchData.query}&quot; için henüz meme bulunamadı!
             </Text>
             <Text style={styles.noMatchBannerDesc}>
-              İlk ekleyen sen olmak ister misin?
+              İlk ekleyen sen olabilir veya sahneyi tarif edip topluluktan bulmasını isteyebilirsin!
             </Text>
-            <CartoonButton
-              label="Yeni Meme Ekle"
-              onPress={() => onOpenAddMeme(searchData.query)}
-              bgColor={CARTOON_COLORS.green}
-              icon={<Plus size={16} color="#000000" strokeWidth={3} />}
-              borderRadius={16}
-              shadowSize={3}
-              style={styles.noMatchAddBtn}
-              faceStyle={styles.noMatchAddBtnFace}
-            />
+            <View style={styles.noMatchButtonsCol}>
+              <CartoonButton
+                label="Yeni Meme Ekle"
+                onPress={() => onOpenAddMeme(searchData.query)}
+                bgColor={CARTOON_COLORS.green}
+                icon={<Plus size={16} color="#000000" strokeWidth={3} />}
+                borderRadius={16}
+                shadowSize={3}
+                style={styles.noMatchAddBtn}
+                faceStyle={styles.noMatchAddBtnFace}
+              />
+              {onOpenMemeDetective && (
+                <CartoonButton
+                  label="Sahneyi Anlat, Topluluk Bulsun 🕵️‍♂️"
+                  onPress={onOpenMemeDetective}
+                  bgColor={CARTOON_COLORS.yellow}
+                  borderRadius={16}
+                  shadowSize={3}
+                  style={styles.noMatchAddBtn}
+                  faceStyle={styles.noMatchAddBtnFace}
+                />
+              )}
+            </View>
           </CartoonCard>
         )}
 
@@ -464,7 +522,13 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
 
         {/* Row under Card: 5 Cartoon Stars on Left + Save & Paylaş Button on Right */}
         <View style={styles.cardFooter}>
-          <StarRating initialRating={currentBest.rating} size={24} />
+          <StarRating
+            initialRating={currentBest.rating}
+            onRate={(score) => {
+              memesApi.rateMeme(currentBest.id, score).catch((err) => console.warn('Search rate error:', err));
+            }}
+            size={24}
+          />
 
           <View style={styles.footerActionsGroup}>
             <CartoonButton
@@ -1120,8 +1184,26 @@ const styles = StyleSheet.create({
     paddingBottom: 120,
     alignItems: 'center',
   },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    maxWidth: 360,
+    marginBottom: 8,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
   titleContainer: {
-    marginVertical: 8,
     alignItems: 'center',
   },
   searchBarRow: {
@@ -1636,8 +1718,13 @@ const styles = StyleSheet.create({
     marginTop: 3,
     marginBottom: 10,
   },
+  noMatchButtonsCol: {
+    width: '100%',
+    gap: 8,
+    marginTop: 4,
+  },
   noMatchAddBtn: {
-    alignSelf: 'center',
+    alignSelf: 'stretch',
     marginBottom: 4,
   },
   noMatchAddBtnFace: {

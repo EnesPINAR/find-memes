@@ -18,6 +18,114 @@ export class AdminService {
     private storageService: StorageService,
   ) {}
 
+  // ==================== PENDING MEMES (UPLOAD REQUESTS) ====================
+
+  async getPendingMemes() {
+    const pending = await this.prisma.meme.findMany({
+      where: { status: MemeStatus.PENDING },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        tags: {
+          include: {
+            tag: true,
+          },
+        },
+        uploader: {
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+          },
+        },
+      },
+    });
+
+    return pending.map((m) => ({
+      id: m.id,
+      title: m.title,
+      uploaderName: m.uploader?.displayName || m.uploader?.username || 'Anonim',
+      tags: m.tags.map((t) => t.tag.name),
+      imageUrl: m.mediaUrl,
+      thumbnailUrl: m.thumbnailUrl || null,
+      mediaType: m.mediaType,
+      aspectRatio: m.aspectRatio,
+      submittedAt: m.createdAt.toISOString(),
+      source: 'direct_upload',
+    }));
+  }
+
+  async approvePendingMeme(
+    memeId: string,
+    dto?: { title?: string; tags?: string[]; aspectRatio?: number },
+  ) {
+    const meme = await this.prisma.meme.findUnique({
+      where: { id: memeId },
+    });
+
+    if (!meme) {
+      throw new NotFoundException('Meme bulunamadı');
+    }
+
+    if (meme.status === MemeStatus.ACTIVE) {
+      throw new BadRequestException('Bu meme zaten onaylanmış ve yayında');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Update meme info & status to ACTIVE
+      await tx.meme.update({
+        where: { id: memeId },
+        data: {
+          status: MemeStatus.ACTIVE,
+          ...(dto?.title ? { title: dto.title.trim() } : {}),
+          ...(dto?.aspectRatio ? { aspectRatio: Number(dto.aspectRatio) } : {}),
+        },
+      });
+
+      // 2. If tags are provided, update them
+      if (dto?.tags && Array.isArray(dto.tags)) {
+        await tx.memeTag.deleteMany({ where: { memeId } });
+        for (const tagName of dto.tags) {
+          const clean = tagName.trim().toLowerCase();
+          if (!clean) continue;
+          const tag = await tx.tag.upsert({
+            where: { name: clean },
+            create: { name: clean },
+            update: {},
+          });
+          await tx.memeTag.create({
+            data: {
+              memeId,
+              tagId: tag.id,
+            },
+          });
+        }
+      }
+    });
+
+    return {
+      message: 'Meme başarıyla onaylandı ve yayına alındı! 🚀',
+    };
+  }
+
+  async rejectPendingMeme(memeId: string) {
+    const meme = await this.prisma.meme.findUnique({
+      where: { id: memeId },
+    });
+
+    if (!meme) {
+      throw new NotFoundException('Meme bulunamadı');
+    }
+
+    await this.prisma.meme.update({
+      where: { id: memeId },
+      data: { status: MemeStatus.DELETED },
+    });
+
+    return {
+      message: 'Meme yükleme isteği reddedildi ve pasife alındı',
+    };
+  }
+
   // ==================== DELETE REQUESTS ====================
 
   async getDeleteRequests(status: RequestStatus = RequestStatus.PENDING) {
@@ -69,20 +177,15 @@ export class AdminService {
         data: { status: RequestStatus.APPROVED },
       });
 
-      // 2. Mark meme as DELETED
+      // 2. Mark meme as DELETED (soft-delete: keep media file intact)
       await tx.meme.update({
         where: { id: request.memeId },
         data: { status: MemeStatus.DELETED },
       });
     });
 
-    // 3. Remove physical media file from storage
-    if (request.meme.mediaUrl) {
-      await this.storageService.deleteFile(request.meme.mediaUrl);
-    }
-
     return {
-      message: 'Silme talebi onaylandı, meme yayından kaldırıldı ve medya silindi',
+      message: 'Silme talebi onaylandı, meme pasife alındı ve yayından kaldırıldı',
     };
   }
 
@@ -329,12 +432,14 @@ export class AdminService {
     const [
       totalUsers,
       totalMemes,
+      pendingUploadRequests,
       pendingDeleteRequests,
       pendingSuggestedTags,
       pendingReports,
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.meme.count({ where: { status: MemeStatus.ACTIVE } }),
+      this.prisma.meme.count({ where: { status: MemeStatus.PENDING } }),
       this.prisma.memeDeleteRequest.count({
         where: { status: RequestStatus.PENDING },
       }),
@@ -350,6 +455,7 @@ export class AdminService {
       totalUsers,
       totalActiveMemes: totalMemes,
       pendingQueues: {
+        uploadRequests: pendingUploadRequests,
         deleteRequests: pendingDeleteRequests,
         suggestedTags: pendingSuggestedTags,
         reports: pendingReports,
@@ -370,6 +476,7 @@ export class AdminService {
               id: true,
               title: true,
               mediaUrl: true,
+              thumbnailUrl: true,
               status: true,
             },
           },
@@ -391,6 +498,7 @@ export class AdminService {
               id: true,
               title: true,
               mediaUrl: true,
+              thumbnailUrl: true,
             },
           },
           user: {
@@ -413,6 +521,7 @@ export class AdminService {
               id: true,
               title: true,
               mediaUrl: true,
+              thumbnailUrl: true,
             },
           },
           reporter: {
@@ -451,6 +560,7 @@ export class AdminService {
         id: m.id,
         title: m.title,
         mediaUrl: m.mediaUrl,
+        thumbnailUrl: m.thumbnailUrl || null,
         uploader: m.uploader,
         approvedAt: m.createdAt,
         tags: m.tags.map((t) => t.tag.name),

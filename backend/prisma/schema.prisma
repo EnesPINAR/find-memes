@@ -18,6 +18,7 @@ enum MediaType {
 }
 
 enum MemeStatus {
+  PENDING
   ACTIVE
   PENDING_DELETE
   DELETED
@@ -64,12 +65,13 @@ model Meme {
   id             String              @id @default(uuid())
   title          String
   mediaUrl       String
+  thumbnailUrl   String?
   mediaType      MediaType           @default(IMAGE)
   aspectRatio    Float               @default(1.0)
   uploaderId     String
   rating         Float               @default(0.0)
   ratingCount    Int                 @default(0)
-  status         MemeStatus          @default(ACTIVE)
+  status         MemeStatus          @default(PENDING)
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 

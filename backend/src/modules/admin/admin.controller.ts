@@ -44,6 +44,32 @@ export class AdminController {
     return this.adminService.getHistory();
   }
 
+  // ==================== PENDING MEMES (UPLOAD REQUESTS) ====================
+
+  @Get('pending-memes')
+  @ApiOperation({ summary: 'Onay bekleyen meme yüklemelerini listele' })
+  @ApiResponse({ status: 200, description: 'Onay bekleyen memeler' })
+  async getPendingMemes() {
+    return this.adminService.getPendingMemes();
+  }
+
+  @Post('pending-memes/:id/approve')
+  @ApiOperation({ summary: 'Yüklenen memeyi onayla ve yayına al' })
+  @ApiResponse({ status: 200, description: 'Meme onaylandı ve yayına alındı' })
+  async approvePendingMeme(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto?: { title?: string; tags?: string[]; aspectRatio?: number },
+  ) {
+    return this.adminService.approvePendingMeme(id, dto);
+  }
+
+  @Post('pending-memes/:id/reject')
+  @ApiOperation({ summary: 'Yüklenen memeyi reddet' })
+  @ApiResponse({ status: 200, description: 'Meme reddedildi' })
+  async rejectPendingMeme(@Param('id', ParseUUIDPipe) id: string) {
+    return this.adminService.rejectPendingMeme(id);
+  }
+
   // ==================== DELETE REQUESTS ====================
 
   @Get('delete-requests')

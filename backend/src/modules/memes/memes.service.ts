@@ -20,12 +20,25 @@ export class MemesService {
     private storageService: StorageService,
   ) {}
 
-  async create(file: Express.Multer.File, dto: CreateMemeDto, userId: string) {
-    if (!file) {
-      throw new BadRequestException('Lütfen bir görsel veya video dosyası yükleyin');
-    }
+  async create(file: Express.Multer.File | undefined, dto: CreateMemeDto, userId: string) {
+    let finalMediaUrl: string;
+    let finalThumbnailUrl: string | undefined;
+    let finalMediaType: any = 'IMAGE';
+    let finalAspectRatio = 1.0;
 
-    const uploadResult = await this.storageService.uploadFile(file);
+    if (file) {
+      const uploadResult = await this.storageService.uploadFile(file);
+      finalMediaUrl = uploadResult.url;
+      finalThumbnailUrl = uploadResult.thumbnailUrl;
+      finalMediaType = uploadResult.mediaType;
+      finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : uploadResult.aspectRatio;
+    } else if (dto.mediaUrl && dto.mediaUrl.trim().length > 0) {
+      finalMediaUrl = dto.mediaUrl.trim();
+      finalMediaType = dto.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE';
+      finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : 1.0;
+    } else {
+      throw new BadRequestException('Lütfen bir görsel veya video dosyası yükleyin ya da geçerli bir medya URL’si girin');
+    }
 
     // Parse and sanitize tags
     const tagNames = (Array.isArray(dto.tags) ? dto.tags.join(',') : dto.tags)
@@ -40,9 +53,7 @@ export class MemesService {
     // Unique tags
     const uniqueTags = Array.from(new Set(tagNames));
 
-    const aspectRatio = dto.aspectRatio
-      ? Number(dto.aspectRatio)
-      : uploadResult.aspectRatio;
+    const aspectRatio = finalAspectRatio;
 
     // Use Prisma transaction to create meme and ensure tags exist
     const meme = await this.prisma.$transaction(async (tx) => {
@@ -57,15 +68,16 @@ export class MemesService {
         }),
       );
 
-      // Create Meme
+      // Create Meme with status PENDING for admin moderation
       const newMeme = await tx.meme.create({
         data: {
           title: dto.title.trim(),
-          mediaUrl: uploadResult.url,
-          mediaType: uploadResult.mediaType,
+          mediaUrl: finalMediaUrl,
+          thumbnailUrl: finalThumbnailUrl,
+          mediaType: finalMediaType,
           aspectRatio,
           uploaderId: userId,
-          status: MemeStatus.ACTIVE,
+          status: MemeStatus.PENDING,
           tags: {
             create: tagRecords.map((t) => ({
               tagId: t.id,
@@ -361,6 +373,7 @@ export class MemesService {
       id: meme.id,
       title: meme.title,
       mediaUrl: meme.mediaUrl,
+      thumbnailUrl: meme.thumbnailUrl || null,
       imageUrl: meme.mediaUrl, // Mobile backward compatibility alias
       mediaType: meme.mediaType?.toLowerCase() || 'image',
       aspectRatio: meme.aspectRatio || 1.0,

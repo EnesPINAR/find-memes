@@ -1,5 +1,6 @@
 export interface UploadResult {
   url: string;
+  thumbnailUrl?: string;
   filename: string;
   mediaType: 'IMAGE' | 'VIDEO';
   aspectRatio: number;

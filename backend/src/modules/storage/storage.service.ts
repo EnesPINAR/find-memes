@@ -3,9 +3,16 @@ import { ConfigService } from '@nestjs/config';
 import { IStorageService, UploadResult } from './storage.interface';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import * as crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import imageSize from 'image-size';
+import sharp from 'sharp';
+import ffmpegPath from 'ffmpeg-static';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+
+const execFileAsync = promisify(execFile);
 
 @Injectable()
 export class StorageService implements IStorageService {
@@ -38,7 +45,7 @@ export class StorageService implements IStorageService {
             accessKeyId,
             secretAccessKey,
           },
-          forcePathStyle: !!endpoint, // required for MinIO / Supabase / local S3
+          forcePathStyle: !!endpoint,
         });
         this.logger.log(`Initialized S3 storage driver for bucket: ${this.bucketName}`);
       } else {
@@ -59,94 +66,296 @@ export class StorageService implements IStorageService {
     }
   }
 
-  async uploadFile(file: Express.Multer.File): Promise<UploadResult> {
-    const isVideo = file.mimetype.startsWith('video/');
-    const mediaType: 'IMAGE' | 'VIDEO' = isVideo ? 'VIDEO' : 'IMAGE';
-    const ext = path.extname(file.originalname) || (isVideo ? '.mp4' : '.jpg');
-    const filename = `${crypto.randomUUID()}${ext}`;
+  private getLocalPath(filename: string): string {
+    return path.isAbsolute(this.uploadDir)
+      ? path.join(this.uploadDir, filename)
+      : path.join(process.cwd(), this.uploadDir, filename);
+  }
 
-    let aspectRatio = 1.0;
-    if (!isVideo && file.buffer) {
-      try {
-        const dimensions = imageSize(file.buffer);
-        if (dimensions && dimensions.width && dimensions.height) {
-          aspectRatio = parseFloat((dimensions.width / dimensions.height).toFixed(2));
-        }
-      } catch (err) {
-        this.logger.warn(`Could not determine image dimensions: ${err.message}`);
-      }
-    }
-
+  private async saveBuffer(
+    filename: string,
+    buffer: Buffer,
+    contentType: string,
+  ): Promise<string> {
     if (this.driver === 's3' && this.s3Client) {
       await this.s3Client.send(
         new PutObjectCommand({
           Bucket: this.bucketName,
           Key: filename,
-          Body: file.buffer,
-          ContentType: file.mimetype,
+          Body: buffer,
+          ContentType: contentType,
           ACL: 'public-read',
+          CacheControl: 'public, max-age=31536000, immutable',
         }),
       );
 
-      const url = this.publicDomain
+      return this.publicDomain
         ? `${this.publicDomain}/${filename}`
         : `https://${this.bucketName}.s3.${this.configService.get('storage.aws.region')}.amazonaws.com/${filename}`;
-
-      return {
-        url,
-        filename,
-        mediaType,
-        aspectRatio,
-        size: file.size,
-      };
     }
 
-    // Local Storage
-    const fullPath = path.isAbsolute(this.uploadDir)
-      ? path.join(this.uploadDir, filename)
-      : path.join(process.cwd(), this.uploadDir, filename);
+    fs.writeFileSync(this.getLocalPath(filename), buffer);
+    return `${this.appUrl}/uploads/${filename}`;
+  }
 
-    fs.writeFileSync(fullPath, file.buffer);
-    const url = `${this.appUrl}/uploads/${filename}`;
+  private async processImage(
+    file: Express.Multer.File,
+    uuid: string,
+  ): Promise<{
+    mainBuffer: Buffer;
+    mainFilename: string;
+    mainContentType: string;
+    thumbBuffer?: Buffer;
+    thumbFilename?: string;
+    aspectRatio: number;
+  }> {
+    try {
+      const rotated = sharp(file.buffer).rotate();
+      const fullBuffer = await rotated
+        .clone()
+        .resize({ width: 1080, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer();
+
+      const thumbBuffer = await rotated
+        .clone()
+        .resize({ width: 400, withoutEnlargement: true })
+        .webp({ quality: 75 })
+        .toBuffer();
+
+      const meta = await sharp(fullBuffer).metadata();
+      const aspectRatio =
+        meta.width && meta.height
+          ? parseFloat((meta.width / meta.height).toFixed(2))
+          : 1.0;
+
+      return {
+        mainBuffer: fullBuffer,
+        mainFilename: `${uuid}.webp`,
+        mainContentType: 'image/webp',
+        thumbBuffer,
+        thumbFilename: `${uuid}_thumb.webp`,
+        aspectRatio,
+      };
+    } catch (err: any) {
+      this.logger.warn(`Sharp image optimization failed, using original: ${err.message}`);
+      let aspectRatio = 1.0;
+      try {
+        const dimensions = imageSize(file.buffer);
+        if (dimensions?.width && dimensions?.height) {
+          aspectRatio = parseFloat((dimensions.width / dimensions.height).toFixed(2));
+        }
+      } catch {
+        // Ignore dimension fallback errors
+      }
+      const ext = path.extname(file.originalname) || '.jpg';
+      return {
+        mainBuffer: file.buffer,
+        mainFilename: `${uuid}${ext}`,
+        mainContentType: file.mimetype || 'image/jpeg',
+        aspectRatio,
+      };
+    }
+  }
+
+  private async processVideo(
+    file: Express.Multer.File,
+    uuid: string,
+  ): Promise<{
+    mainBuffer: Buffer;
+    mainFilename: string;
+    mainContentType: string;
+    thumbBuffer?: Buffer;
+    thumbFilename?: string;
+    aspectRatio: number;
+  }> {
+    const ext = path.extname(file.originalname) || '.mp4';
+    const tmpIn = path.join(os.tmpdir(), `${uuid}_in${ext}`);
+    const tmpOut = path.join(os.tmpdir(), `${uuid}_out.mp4`);
+    const tmpFrame = path.join(os.tmpdir(), `${uuid}_frame.jpg`);
+
+    let mainBuffer = file.buffer;
+    let mainFilename = `${uuid}${ext}`;
+    let mainContentType = file.mimetype || 'video/mp4';
+    let thumbBuffer: Buffer | undefined;
+    let thumbFilename: string | undefined;
+    let aspectRatio = 1.0;
+
+    if (!ffmpegPath) {
+      return { mainBuffer, mainFilename, mainContentType, aspectRatio };
+    }
+
+    try {
+      fs.writeFileSync(tmpIn, file.buffer);
+
+      // 1. Transcode to 720p H.264 MP4 with faststart & max 60s
+      try {
+        await execFileAsync(
+          ffmpegPath,
+          [
+            '-y',
+            '-i',
+            tmpIn,
+            '-t',
+            '60',
+            '-vf',
+            "scale='min(720,iw)':-2",
+            '-c:v',
+            'libx264',
+            '-pix_fmt',
+            'yuv420p',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '28',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-movflags',
+            '+faststart',
+            tmpOut,
+          ],
+          { timeout: 60000 },
+        );
+
+        if (fs.existsSync(tmpOut)) {
+          mainBuffer = fs.readFileSync(tmpOut);
+          mainFilename = `${uuid}.mp4`;
+          mainContentType = 'video/mp4';
+        }
+      } catch (ffErr: any) {
+        this.logger.warn(`FFmpeg video transcode skipped: ${ffErr.message}`);
+      }
+
+      // 2. Extract poster frame at 1s (fallback 0s) and convert to 400px WebP
+      const sourceForThumb = fs.existsSync(tmpOut) ? tmpOut : tmpIn;
+      try {
+        await execFileAsync(
+          ffmpegPath,
+          ['-y', '-ss', '00:00:01', '-i', sourceForThumb, '-vframes', '1', '-q:v', '2', tmpFrame],
+          { timeout: 15000 },
+        );
+      } catch {
+        try {
+          await execFileAsync(
+            ffmpegPath,
+            ['-y', '-ss', '00:00:00', '-i', sourceForThumb, '-vframes', '1', '-q:v', '2', tmpFrame],
+            { timeout: 15000 },
+          );
+        } catch {
+          // Ignore thumbnail extraction failure
+        }
+      }
+
+      if (fs.existsSync(tmpFrame)) {
+        const rawFrame = fs.readFileSync(tmpFrame);
+        thumbBuffer = await sharp(rawFrame)
+          .resize({ width: 400, withoutEnlargement: true })
+          .webp({ quality: 75 })
+          .toBuffer();
+        thumbFilename = `${uuid}_thumb.webp`;
+
+        const meta = await sharp(rawFrame).metadata();
+        if (meta.width && meta.height) {
+          aspectRatio = parseFloat((meta.width / meta.height).toFixed(2));
+        }
+      }
+    } finally {
+      for (const tmpFile of [tmpIn, tmpOut, tmpFrame]) {
+        try {
+          if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+    }
+
+    return {
+      mainBuffer,
+      mainFilename,
+      mainContentType,
+      thumbBuffer,
+      thumbFilename,
+      aspectRatio,
+    };
+  }
+
+  async uploadFile(file: Express.Multer.File): Promise<UploadResult> {
+    const isVideo = file.mimetype.startsWith('video/');
+    const mediaType: 'IMAGE' | 'VIDEO' = isVideo ? 'VIDEO' : 'IMAGE';
+    const uuid = crypto.randomUUID();
+
+    const processed = isVideo
+      ? await this.processVideo(file, uuid)
+      : await this.processImage(file, uuid);
+
+    const url = await this.saveBuffer(
+      processed.mainFilename,
+      processed.mainBuffer,
+      processed.mainContentType,
+    );
+
+    let thumbnailUrl: string | undefined;
+    if (processed.thumbBuffer && processed.thumbFilename) {
+      thumbnailUrl = await this.saveBuffer(
+        processed.thumbFilename,
+        processed.thumbBuffer,
+        'image/webp',
+      );
+    }
 
     return {
       url,
-      filename,
+      thumbnailUrl,
+      filename: processed.mainFilename,
       mediaType,
-      aspectRatio,
-      size: file.size,
+      aspectRatio: processed.aspectRatio,
+      size: processed.mainBuffer.length,
     };
   }
 
   async deleteFile(fileUrl: string): Promise<boolean> {
     try {
-      if (this.driver === 's3' && this.s3Client) {
-        const key = fileUrl.split('/').pop();
-        if (!key) return false;
-
-        await this.s3Client.send(
-          new DeleteObjectCommand({
-            Bucket: this.bucketName,
-            Key: key,
-          }),
-        );
-        return true;
-      }
-
-      // Local deletion
       const filename = fileUrl.split('/').pop();
       if (!filename) return false;
 
-      const fullPath = path.isAbsolute(this.uploadDir)
-        ? path.join(this.uploadDir, filename)
-        : path.join(process.cwd(), this.uploadDir, filename);
+      const baseName = filename.replace(/\.[^.]+$/, '');
+      const thumbFilename = `${baseName}_thumb.webp`;
 
-      if (fs.existsSync(fullPath)) {
-        fs.unlinkSync(fullPath);
+      if (this.driver === 's3' && this.s3Client) {
+        await this.s3Client.send(
+          new DeleteObjectCommand({
+            Bucket: this.bucketName,
+            Key: filename,
+          }),
+        );
+        try {
+          await this.s3Client.send(
+            new DeleteObjectCommand({
+              Bucket: this.bucketName,
+              Key: thumbFilename,
+            }),
+          );
+        } catch {
+          // Ignore missing thumbnail
+        }
         return true;
       }
-      return false;
-    } catch (err) {
+
+      const fullPath = this.getLocalPath(filename);
+      const thumbPath = this.getLocalPath(thumbFilename);
+
+      let deleted = false;
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+        deleted = true;
+      }
+      if (fs.existsSync(thumbPath)) {
+        fs.unlinkSync(thumbPath);
+      }
+      return deleted;
+    } catch (err: any) {
       this.logger.error(`Error deleting file ${fileUrl}: ${err.message}`);
       return false;
     }

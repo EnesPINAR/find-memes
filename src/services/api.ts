@@ -1,14 +1,109 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 
 // Aktif tünel URL'i (Expo --tunnel ile bağlanan cihazlar için)
-export const TUNNEL_URL = 'https://textbook-coaches-offshore-donate.trycloudflare.com';
-export const LOCAL_SERVER_IP = '192.168.2.137';
+export const TUNNEL_URL = 'https://utah-required-neo-cornell.trycloudflare.com';
+export const LOCAL_SERVER_IP = '192.168.1.104';
+
+// Metro/Expo'dan dinamik olarak geliştirici bilgisayarının IP adresini al
+export function getExpoHost(): string | null {
+  try {
+    const hostUri =
+      Constants.expoConfig?.hostUri ||
+      (Constants as any).manifest2?.extra?.expoGo?.debuggerHost ||
+      (Constants as any).manifest?.debuggerHost;
+
+    if (hostUri) {
+      const host = hostUri.split(':')[0];
+      // Skip tunnel domains and Hyper-V virtual adapter subnets (172.x)
+      if (host && !host.includes('exp.direct') && !host.startsWith('172.') && !host.startsWith('169.254.')) {
+        return host;
+      }
+    }
+  } catch {
+    // Ignore error
+  }
+  return null;
+}
+
+function isExpoTunnelActive(): boolean {
+  try {
+    const hostUri =
+      Constants.expoConfig?.hostUri ||
+      (Constants as any).manifest2?.extra?.expoGo?.debuggerHost ||
+      (Constants as any).manifest?.debuggerHost;
+
+    return !!hostUri && hostUri.includes('exp.direct');
+  } catch {
+    return false;
+  }
+}
+
+// Olası backend adreslerini öncelik sırasına göre listele
+export function getBaseUrlCandidates(): string[] {
+  if (Platform.OS === 'web') {
+    return ['http://localhost:3000', 'http://127.0.0.1:3000'];
+  }
+
+  const candidates: string[] = [];
+  const expoHost = getExpoHost();
+  const isTunnel = isExpoTunnelActive();
+
+  // Expo --tunnel modu aktifse tünel URL'ini önceliklendir:
+  if (isTunnel && TUNNEL_URL) {
+    candidates.push(TUNNEL_URL);
+  }
+
+  // Standart yerel ağ / emülatör geliştirme modunda yerel adresler her zaman öncelikli:
+  // 1. Expo Metro üzerinden otomatik algılanan bilgisayar IP'si
+  if (expoHost && !candidates.includes(`http://${expoHost}:3000`)) {
+    candidates.push(`http://${expoHost}:3000`);
+  }
+
+  // 2. Doğrudan fiziksel yerel IP
+  if (LOCAL_SERVER_IP && !candidates.includes(`http://${LOCAL_SERVER_IP}:3000`)) {
+    candidates.push(`http://${LOCAL_SERVER_IP}:3000`);
+  }
+
+  // 3. Android Emülatör (10.0.2.2)
+  if (Platform.OS === 'android' && !candidates.includes('http://10.0.2.2:3000')) {
+    candidates.push('http://10.0.2.2:3000');
+  }
+
+  // 4. iOS Simülatör (localhost)
+  if (Platform.OS === 'ios' && !candidates.includes('http://localhost:3000')) {
+    candidates.push('http://localhost:3000');
+  }
+
+  // 5. Son çare yedeği olarak tünel URL'i
+  if (TUNNEL_URL && !candidates.includes(TUNNEL_URL)) {
+    candidates.push(TUNNEL_URL);
+  }
+
+  return candidates;
+}
+
+let activeWorkingBaseUrl: string | null = null;
+
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  const preferredBase = activeWorkingBaseUrl || getBaseUrlCandidates()[0] || '';
+  if (trimmed.startsWith('/uploads/')) {
+    return preferredBase ? `${preferredBase}${trimmed}` : trimmed;
+  }
+  const localOriginMatch = trimmed.match(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(\/uploads\/.+)$/i);
+  if (localOriginMatch && preferredBase) {
+    return `${preferredBase}${localOriginMatch[1]}`;
+  }
+  return trimmed;
+}
 
 export const API_BASE_URL =
   Platform.OS === 'web'
     ? 'http://localhost:3000'
-    : TUNNEL_URL;
+    : (getExpoHost() ? `http://${getExpoHost()}:3000` : `http://${LOCAL_SERVER_IP}:3000`);
 
 const TOKEN_KEY = 'memeini_auth_token';
 const REFRESH_TOKEN_KEY = 'memeini_refresh_token';
@@ -74,65 +169,178 @@ interface RequestOptions extends RequestInit {
 }
 
 async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     'bypass-tunnel-reminder': 'true',
     ...(options.headers as Record<string, string>),
   };
+
+  if (!isFormData && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
 
   const token = await getStoredToken();
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const endpointPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
 
-  try {
-    const response = await fetch(url, {
-      ...options,
-      headers,
-      signal: controller.signal,
-    });
+  const candidates = activeWorkingBaseUrl
+    ? [activeWorkingBaseUrl, ...getBaseUrlCandidates().filter((u) => u !== activeWorkingBaseUrl)]
+    : getBaseUrlCandidates();
 
-    clearTimeout(timeoutId);
+  let response: Response | null = null;
+  let lastNetworkError: any = null;
+  let lastTriedUrl = '';
 
-    const text = await response.text();
-    let json: any = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const baseUrl = candidates[i];
+    lastTriedUrl = `${baseUrl}${endpointPath}`;
+    const isTunnel = baseUrl.startsWith('https://');
+    const timeoutMs = isFormData ? 30000 : isTunnel ? 6000 : 4000;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
-      json = JSON.parse(text);
-    } catch {
-      // Non-JSON response (e.g. gateway error or HTML page)
-      if (!response.ok) {
-        throw new Error(`Sunucu hatası (${response.status}): Lütfen tekrar deneyin.`);
+      const res = await fetch(lastTriedUrl, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      // 502/503/504 gateway hataları tünelin kapalı olduğunu gösterir
+      if (res.status >= 502 && res.status <= 504) {
+        throw new Error(`Gateway Error ${res.status}`);
       }
-      return text as unknown as T;
-    }
 
-    if (!response.ok) {
-      const errorMsg = Array.isArray(json?.message)
-        ? json.message.join(', ')
-        : json?.message || json?.error || 'Beklenmeyen bir hata oluştu';
-      throw new Error(errorMsg);
+      response = res;
+      activeWorkingBaseUrl = baseUrl;
+      break;
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      lastNetworkError = err;
+      if (baseUrl === activeWorkingBaseUrl) {
+        activeWorkingBaseUrl = null;
+      }
     }
-
-    // If backend wrapped in { success: true, data: ... }
-    if (json && typeof json === 'object' && 'data' in json) {
-      return json.data as T;
-    }
-
-    return json as T;
-  } catch (err: any) {
-    clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
-      throw new Error('İstek zaman aşımına uğradı. Lütfen internet bağlantınızı kontrol edin.');
-    }
-    if (err.message && (err.message.includes('Network request failed') || err.message.includes('Failed to fetch'))) {
-      throw new Error('Sunucuya erişilemedi. Lütfen internet bağlantınızı kontrol edin.');
-    }
-    throw err;
   }
+
+  if (!response) {
+    if (lastNetworkError?.name === 'AbortError') {
+      throw new Error(`İstek zaman aşımına uğradı (${lastTriedUrl}). Lütfen internet ve sunucu bağlantınızı kontrol edin.`);
+    }
+    const detail = lastNetworkError?.message ? ` - ${lastNetworkError.message}` : '';
+    throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). Aynı Wi-Fi'da olduğunuzdan ve backend'in açık olduğundan emin olun.`);
+  }
+
+  const text = await response.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    if (!response.ok) {
+      throw new Error(`Sunucu hatası (${response.status}): Lütfen tekrar deneyin.`);
+    }
+    return text as unknown as T;
+  }
+
+  if (!response.ok) {
+    const errorMsg = Array.isArray(json?.message)
+      ? json.message.join(', ')
+      : json?.message || json?.error || 'Beklenmeyen bir hata oluştu';
+    throw new Error(errorMsg);
+  }
+
+  if (json && typeof json === 'object' && 'data' in json) {
+    return json.data as T;
+  }
+
+  return json as T;
+}
+
+function sendXhrFormData(url: string, formData: FormData, token: string | null): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.timeout = 30000;
+    xhr.setRequestHeader('bypass-tunnel-reminder', 'true');
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+    xhr.onload = () => {
+      resolve({ status: xhr.status, text: xhr.responseText || '' });
+    };
+    xhr.onerror = () => {
+      reject(new Error('Ağ bağlantısı hatası'));
+    };
+    xhr.ontimeout = () => {
+      reject(new Error('Yükleme zaman aşımına uğradı'));
+    };
+    xhr.send(formData as any);
+  });
+}
+
+async function uploadFormData<T>(endpoint: string, formData: FormData): Promise<T> {
+  const token = await getStoredToken();
+  const endpointPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+
+  const candidates = activeWorkingBaseUrl
+    ? [activeWorkingBaseUrl, ...getBaseUrlCandidates().filter((u) => u !== activeWorkingBaseUrl)]
+    : getBaseUrlCandidates();
+
+  let result: { status: number; text: string } | null = null;
+  let lastErrorMsg = '';
+  let lastTriedUrl = '';
+
+  for (let i = 0; i < candidates.length; i++) {
+    const baseUrl = candidates[i];
+    lastTriedUrl = `${baseUrl}${endpointPath}`;
+    try {
+      const res = await sendXhrFormData(lastTriedUrl, formData, token);
+      if (res.status >= 502 && res.status <= 504) {
+        throw new Error(`Gateway Error ${res.status}`);
+      }
+      result = res;
+      activeWorkingBaseUrl = baseUrl;
+      break;
+    } catch (err: any) {
+      lastErrorMsg = err?.message || 'Bağlantı hatası';
+      if (baseUrl === activeWorkingBaseUrl) {
+        activeWorkingBaseUrl = null;
+      }
+    }
+  }
+
+  if (!result) {
+    const detail = lastErrorMsg ? ` - ${lastErrorMsg}` : '';
+    throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). Aynı Wi-Fi'da olduğunuzdan ve backend'in açık olduğundan emin olun.`);
+  }
+
+  let json: any = null;
+  try {
+    json = JSON.parse(result.text);
+  } catch {
+    if (result.status < 200 || result.status >= 300) {
+      throw new Error(`Sunucu hatası (${result.status}): Lütfen tekrar deneyin.`);
+    }
+    return result.text as unknown as T;
+  }
+
+  if (result.status < 200 || result.status >= 300) {
+    const errorMsg = Array.isArray(json?.message)
+      ? json.message.join(', ')
+      : json?.message || json?.error || 'Beklenmeyen bir hata oluştu';
+    throw new Error(errorMsg);
+  }
+
+  if (json && typeof json === 'object' && 'data' in json) {
+    return json.data as T;
+  }
+
+  return json as T;
 }
 
 // ==================== AUTH API ====================
@@ -220,9 +428,15 @@ export const authApi = {
 // ==================== MEMES & USER COLLECTIONS ====================
 
 export const memesApi = {
-  async getExplore(tags?: string, page: number = 1, limit: number = 20) {
+  async getExplore(
+    tags?: string,
+    page: number = 1,
+    limit: number = 20,
+    sort?: 'trending' | 'latest' | 'top',
+  ) {
     const params = new URLSearchParams();
     if (tags) params.append('tags', tags);
+    if (sort) params.append('sort', sort);
     params.append('page', page.toString());
     params.append('limit', limit.toString());
     return request<any>(`/api/memes/explore?${params.toString()}`);
@@ -274,6 +488,58 @@ export const memesApi = {
   async getSavedMemes() {
     return request<any[]>('/api/users/me/saved');
   },
+
+  async upload(
+    data: FormData | { title: string; tags: string; mediaUrl?: string; mediaType?: string; aspectRatio?: number }
+  ) {
+    if (typeof FormData !== 'undefined' && data instanceof FormData) {
+      return uploadFormData<any>('/api/memes/upload', data);
+    }
+    return request<any>('/api/memes/upload', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+};
+
+// ==================== USERS API ====================
+
+export const usersApi = {
+  async getProfile(): Promise<UserProfile> {
+    return request<UserProfile>('/api/users/me');
+  },
+
+  async updateProfile(data: {
+    displayName?: string;
+    bio?: string;
+    avatarEmoji?: string;
+    avatarBg?: string;
+    notificationsEnabled?: boolean;
+  }): Promise<UserProfile> {
+    return request<UserProfile>('/api/users/me/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async changePassword(oldPassword: string, newPassword: string): Promise<{ message: string }> {
+    return request<{ message: string }>('/api/users/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ oldPassword, newPassword }),
+    });
+  },
+
+  async getUploadedMemes(): Promise<any[]> {
+    return request<any[]>('/api/users/me/uploaded');
+  },
+
+  async getStarredMemes(): Promise<any[]> {
+    return request<any[]>('/api/users/me/starred');
+  },
+
+  async getSavedMemes(): Promise<any[]> {
+    return request<any[]>('/api/users/me/saved');
+  },
 };
 
 // ==================== ADMIN API ====================
@@ -282,10 +548,27 @@ export interface AdminStats {
   totalUsers: number;
   totalActiveMemes: number;
   pendingQueues: {
+    uploadRequests?: number;
     deleteRequests: number;
     suggestedTags: number;
     reports: number;
   };
+}
+
+export interface AdminPendingMeme {
+  id: string;
+  title: string;
+  uploaderName: string;
+  tags: string[];
+  imageUrl: string;
+  thumbnailUrl?: string | null;
+  mediaType?: 'IMAGE' | 'VIDEO' | 'image' | 'video';
+  aspectRatio?: number;
+  submittedAt: string;
+  source?: 'direct_upload' | 'community_detective';
+  cropPreset?: '1:1' | '4:5' | '16:9' | '9:16' | 'original';
+  requestId?: string;
+  suggestionId?: string;
 }
 
 export interface AdminDeleteRequest {
@@ -363,6 +646,7 @@ export interface AdminHistory {
     id: string;
     title: string;
     mediaUrl: string;
+    thumbnailUrl?: string | null;
     uploader: {
       id: string;
       username: string;
@@ -376,6 +660,26 @@ export interface AdminHistory {
 export const adminApi = {
   async getStats(): Promise<AdminStats> {
     return request<AdminStats>('/api/admin/stats');
+  },
+
+  async getPendingMemes(): Promise<AdminPendingMeme[]> {
+    return request<AdminPendingMeme[]>('/api/admin/pending-memes');
+  },
+
+  async approvePendingMeme(
+    id: string,
+    data?: { title?: string; tags?: string[]; aspectRatio?: number },
+  ): Promise<{ message: string }> {
+    return request<{ message: string }>(`/api/admin/pending-memes/${id}/approve`, {
+      method: 'POST',
+      body: data ? JSON.stringify(data) : undefined,
+    });
+  },
+
+  async rejectPendingMeme(id: string): Promise<{ message: string }> {
+    return request<{ message: string }>(`/api/admin/pending-memes/${id}/reject`, {
+      method: 'POST',
+    });
   },
 
   async getDeleteRequests(status: string = 'PENDING'): Promise<AdminDeleteRequest[]> {

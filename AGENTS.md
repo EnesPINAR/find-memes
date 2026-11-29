@@ -25,9 +25,8 @@ Run lint and typecheck before declaring any task done.
 
 ## Navigation & Routing
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
+- Use **React Navigation Native Stack** (`@react-navigation/native-stack` with `react-native-screens`) defined in `App.tsx` (`RootStackParamList` and `navigationRef`). Do NOT introduce Expo Router.
+- Ensure every screen uses a clean white (`#FFFFFF`) background and preserves smooth iOS/Android swipe-back navigation without black flicker or blank frames during transitions.
 
 ## Building with EAS
 
@@ -39,3 +38,21 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Design & UI
+
+- Strictly follow the project's existing **Cartoon design language** (bold black borders, offset cartoon shadows, vibrant palette from `CARTOON_COLORS`, and `CARTOON_FONTS` in `src/components/cartoon/CartoonUI.tsx`). Never deviate from this style.
+- Reuse existing UI components and established patterns instead of designing new variants. For example, all back buttons must use the signature bright yellow circular cartoon back button — never invent a different back button style.
+- Ensure every layout fits cleanly even on narrow screens down to **iPhone 5 (320px width)** without horizontal overflow or clipping. If elements will not comfortably fit side-by-side in a row, stack them vertically instead.
+- Keep all user-facing UI copy, labels, button texts, and `Alert` messages in **Turkish**.
+
+## Token Efficiency & Workflow
+
+- Before running broad codebase scans or token-heavy investigations, pause and ask the user for details (such as exact error logs, screen names, or target file paths) so they can guide you directly and minimize token usage.
+- Keep files modular: extract new modals, tabs, or large UI sections into dedicated component files under `src/components/` instead of expanding already-large screen files (`ProfileScreen.tsx`, `AdminManagementScreen.tsx`).
+
+## Backend & Database
+
+- The backend lives in `backend/` and uses **NestJS + Prisma (PostgreSQL)**.
+- Never make destructive database schema or migration changes without explicitly asking the user for confirmation first.
+

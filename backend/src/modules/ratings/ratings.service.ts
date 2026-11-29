@@ -18,23 +18,35 @@ export class RatingsService {
 
     // Execute atomic update in a transaction
     const result = await this.prisma.$transaction(async (tx) => {
-      // 1. Upsert user's rating
-      const rating = await tx.rating.upsert({
-        where: {
-          userId_memeId: {
+      // 1. Delete or upsert user's rating
+      let userScore = dto.score;
+      if (dto.score === 0) {
+        await tx.rating.deleteMany({
+          where: {
             userId,
             memeId,
           },
-        },
-        create: {
-          userId,
-          memeId,
-          score: dto.score,
-        },
-        update: {
-          score: dto.score,
-        },
-      });
+        });
+        userScore = 0;
+      } else {
+        const rating = await tx.rating.upsert({
+          where: {
+            userId_memeId: {
+              userId,
+              memeId,
+            },
+          },
+          create: {
+            userId,
+            memeId,
+            score: dto.score,
+          },
+          update: {
+            score: dto.score,
+          },
+        });
+        userScore = rating.score;
+      }
 
       // 2. Aggregate all ratings for this meme
       const aggregation = await tx.rating.aggregate({
@@ -59,14 +71,14 @@ export class RatingsService {
 
       return {
         memeId,
-        userScore: rating.score,
+        userScore,
         rating: updatedMeme.rating,
         ratingCount: updatedMeme.ratingCount,
       };
     });
 
     return {
-      message: 'Puanınız başarıyla kaydedildi',
+      message: dto.score === 0 ? 'Puanınız kaldırıldı' : 'Puanınız başarıyla kaydedildi',
       ...result,
     };
   }

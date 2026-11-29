@@ -1,0 +1,340 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { WebView } from 'react-native-webview';
+import { Play } from 'lucide-react-native';
+import { CARTOON_COLORS, CARTOON_FONTS } from './cartoon/CartoonUI';
+
+interface VideoPreviewPlayerProps {
+  uri: string;
+  height?: number;
+}
+
+export function extractYouTubeVideoId(url: string): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const match = trimmed.match(
+    /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
+  );
+  return match ? match[1] : null;
+}
+
+const YouTubePreview: React.FC<{ videoId: string; height: number }> = ({
+  videoId,
+  height,
+}) => {
+  const [activated, setActivated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setActivated(false);
+    setIsLoading(true);
+    setHasError(false);
+  }, [videoId]);
+
+  if (Platform.OS === 'web') {
+    return React.createElement('iframe', {
+      src: `https://www.youtube-nocookie.com/embed/${videoId}`,
+      style: {
+        width: '100%',
+        height,
+        border: 0,
+        backgroundColor: '#000',
+      },
+      referrerPolicy: 'strict-origin-when-cross-origin',
+      allow:
+        'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture',
+      allowFullScreen: true,
+    });
+  }
+
+  return (
+    <View style={[styles.container, { height }]}>
+      {hasError ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>Video uygulama içinde açılamadı.</Text>
+          <Pressable
+            onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${videoId}`)}
+            style={styles.youtubeOpenBtn}
+          >
+            <Text style={styles.youtubeOpenBtnText}>YouTube’da Aç</Text>
+          </Pressable>
+        </View>
+      ) : activated ? (
+        <>
+          <WebView
+            source={{
+              uri: `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&modestbranding=1`,
+              headers: {
+                Referer: 'https://com.enespinar.memeiniac',
+              },
+            }}
+            containerStyle={{ width: '100%', height }}
+            style={{ flex: 1, width: '100%', height, backgroundColor: '#000000', opacity: 0.99 }}
+            userAgent="Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+            originWhitelist={['*']}
+            javaScriptEnabled={true}
+            domStorageEnabled={true}
+            thirdPartyCookiesEnabled={true}
+            mixedContentMode="always"
+            allowsInlineMediaPlayback={true}
+            mediaPlaybackRequiresUserAction={false}
+            allowsFullscreenVideo={true}
+            scrollEnabled={false}
+            nestedScrollEnabled={false}
+            onLoadEnd={() => setIsLoading(false)}
+            onError={() => {
+              setIsLoading(false);
+              setHasError(true);
+            }}
+          />
+          {isLoading && (
+            <View style={styles.loadingOverlay} pointerEvents="none">
+              <ActivityIndicator size="large" color={CARTOON_COLORS.yellow} />
+            </View>
+          )}
+        </>
+      ) : (
+        <>
+          <Image
+            source={{ uri: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` }}
+            style={styles.video}
+            resizeMode="cover"
+          />
+          <Pressable
+            onPress={() => {
+              setIsLoading(true);
+              setActivated(true);
+            }}
+            style={styles.playOverlay}
+            accessibilityLabel="YouTube videosunu oynat"
+          >
+            <View style={styles.playCircle}>
+              <Play
+                size={28}
+                color="#000000"
+                fill={CARTOON_COLORS.yellow}
+                strokeWidth={2.5}
+              />
+            </View>
+          </Pressable>
+        </>
+      )}
+    </View>
+  );
+};
+
+const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({ uri, height = 220 }) => {
+  const [hasStarted, setHasStarted] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const videoSource = {
+    uri,
+    headers: {
+      'bypass-tunnel-reminder': 'true',
+    },
+  };
+
+  const player = useVideoPlayer(videoSource, (p) => {
+    p.loop = true;
+  });
+
+  useEffect(() => {
+    const playSub = player.addListener('playingChange', (event) => {
+      setIsPlaying(event.isPlaying);
+      if (event.isPlaying) {
+        setHasStarted(true);
+      }
+    });
+    const statusSub = player.addListener('statusChange', (event) => {
+      setIsBuffering(event.status === 'loading');
+      if (event.status === 'error') {
+        setErrorMsg(event.error?.message || 'Video oynatılamadı.');
+        setIsPlaying(false);
+      } else if (event.status === 'readyToPlay') {
+        setErrorMsg(null);
+      }
+    });
+    return () => {
+      playSub.remove();
+      statusSub.remove();
+    };
+  }, [player]);
+
+  const handlePlayPress = () => {
+    try {
+      setErrorMsg(null);
+      setHasStarted(true);
+      player.play();
+      setIsPlaying(true);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Video oynatılamadı.');
+    }
+  };
+
+  const handleRetryPress = () => {
+    setErrorMsg(null);
+    setHasStarted(true);
+    setIsBuffering(true);
+    try {
+      player.replace(videoSource);
+      player.play();
+      setIsPlaying(true);
+    } catch (err: any) {
+      setIsBuffering(false);
+      setErrorMsg(err?.message || 'Video oynatılamadı.');
+    }
+  };
+
+  return (
+    <View style={[styles.container, { height }]}>
+      <VideoView
+        style={styles.video}
+        player={player}
+        surfaceType="textureView"
+        nativeControls
+        contentFit="contain"
+      />
+      {errorMsg ? (
+        <View style={[styles.loadingOverlay, { backgroundColor: 'rgba(15,23,42,0.92)' }]}>
+          <Text style={styles.errorText}>{errorMsg}</Text>
+          <Pressable onPress={handleRetryPress} style={[styles.youtubeOpenBtn, { marginTop: 10 }]}>
+            <Text style={styles.youtubeOpenBtnText}>Tekrar Dene</Text>
+          </Pressable>
+        </View>
+      ) : !hasStarted ? (
+        <Pressable
+          onPress={handlePlayPress}
+          style={styles.playOverlay}
+          accessibilityLabel="Videoyu oynat"
+        >
+          <View style={styles.playCircle}>
+            <Play
+              size={28}
+              color="#000000"
+              fill={CARTOON_COLORS.yellow}
+              strokeWidth={2.5}
+            />
+          </View>
+        </Pressable>
+      ) : isPlaying && isBuffering ? (
+        <View style={styles.loadingOverlay} pointerEvents="none">
+          <ActivityIndicator size="large" color={CARTOON_COLORS.yellow} />
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
+  uri,
+  height = 220,
+}) => {
+  const youtubeId = extractYouTubeVideoId(uri);
+  if (youtubeId) {
+    return <YouTubePreview key={youtubeId} videoId={youtubeId} height={height} />;
+  }
+
+  if (Platform.OS === 'web') {
+    return React.createElement('video', {
+      src: uri,
+      style: {
+        width: '100%',
+        height,
+        objectFit: 'cover',
+        backgroundColor: '#000',
+      },
+      controls: true,
+      loop: true,
+      playsInline: true,
+    });
+  }
+
+  return <NativeVideoPreview key={uri} uri={uri} height={height} />;
+};
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    backgroundColor: '#000000',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  video: {
+    width: '100%',
+    height: '100%',
+  },
+  playOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10,
+    elevation: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 8,
+    elevation: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  errorBox: {
+    flex: 1,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  errorText: {
+    ...CARTOON_FONTS.bold,
+    color: '#FFFFFF',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  youtubeOpenBtn: {
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  youtubeOpenBtnText: {
+    ...CARTOON_FONTS.extraBold,
+    color: '#000000',
+    fontSize: 13,
+  },
+  playCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 3,
+    borderColor: '#000000',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingLeft: 4,
+  },
+});
