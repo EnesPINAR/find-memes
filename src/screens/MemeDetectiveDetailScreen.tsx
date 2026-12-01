@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { View, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageLightboxModal } from '../components/ImageLightboxModal';
 import { DetectiveDetailOverlay } from '../components/detective/DetectiveDetailOverlay';
@@ -16,7 +17,7 @@ interface MemeDetectiveDetailScreenProps {
   isAdmin?: boolean;
   onBack: () => void;
   onRequestUpdated?: (updated: MemeRequestItem) => void;
-  onAddAsMeme?: (mediaUrl: string) => void;
+  onAddAsMeme?: (mediaUrl: string, requestId?: string) => void;
 }
 
 export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps> = ({
@@ -34,6 +35,11 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
   const [newSugComment, setNewSugComment] = useState('');
   const [newSugMemeUrl, setNewSugMemeUrl] = useState('');
   const [newSugMemeTitle, setNewSugMemeTitle] = useState('');
+  const [newSugMediaMeta, setNewSugMediaMeta] = useState<{
+    mediaType: 'image' | 'video';
+    fileName?: string | null;
+    mimeType?: string | null;
+  } | null>(null);
   const [isSubmittingSug, setIsSubmittingSug] = useState(false);
 
   // System Meme Search & Picker State
@@ -81,6 +87,25 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
     loadSystemMemes();
   }, [loadSystemMemes]);
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      memeRequestsService
+        .getRequests()
+        .then((allRequests) => {
+          if (!active) return;
+          const fresh = allRequests.find((r) => r.id === initialRequest.id);
+          if (fresh) {
+            setSelectedRequest(fresh);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [initialRequest.id])
+  );
+
   // Filtered system memes in picker
   const pickerFilteredMemes = useMemo(() => {
     let list = systemMemes;
@@ -104,6 +129,7 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
   const handleSelectMemeFromSearch = (meme: { title: string; imageUrl: string }) => {
     setNewSugMemeUrl(meme.imageUrl);
     setNewSugMemeTitle(meme.title);
+    setNewSugMediaMeta(null);
     setMemeSearchModalVisible(false);
   };
 
@@ -121,11 +147,38 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
+        const isVideo =
+          asset.type === 'video' ||
+          Boolean(asset.mimeType?.startsWith('video/')) ||
+          /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(asset.uri);
+
+        if (isVideo) {
+          const durationSec =
+            asset.duration != null
+              ? asset.duration > 1000
+                ? asset.duration / 1000
+                : asset.duration
+              : 0;
+          if (durationSec > 60) {
+            Alert.alert('Süre Sınırı', 'Video süresi en fazla 60 saniye olabilir.');
+            return;
+          }
+          if (asset.fileSize && asset.fileSize > 25 * 1024 * 1024) {
+            Alert.alert('Boyut Sınırı', 'Video boyutu en fazla 25 MB olabilir.');
+            return;
+          }
+        }
+
         setNewSugMemeUrl(asset.uri);
         setNewSugMemeTitle('');
+        setNewSugMediaMeta({
+          mediaType: isVideo ? 'video' : 'image',
+          fileName: asset.fileName,
+          mimeType: asset.mimeType,
+        });
       }
     } catch {
-      Alert.alert('Hata', 'Görsel seçilirken bir problem oluştu.');
+      Alert.alert('Hata', 'Medya seçilirken bir problem oluştu.');
     }
   };
 
@@ -142,6 +195,7 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
     }
     setNewSugMemeUrl(trimmed);
     setNewSugMemeTitle(linkTitleInput.trim());
+    setNewSugMediaMeta(null);
     setLinkModalVisible(false);
     setLinkUrlInput('');
     setLinkTitleInput('');
@@ -220,11 +274,15 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
         memeUrl: newSugMemeUrl.trim(),
         memeTitle: newSugMemeTitle.trim() || undefined,
         comment: newSugComment.trim() || undefined,
+        mediaType: newSugMediaMeta?.mediaType,
+        fileName: newSugMediaMeta?.fileName,
+        mimeType: newSugMediaMeta?.mimeType,
       });
 
       setNewSugComment('');
       setNewSugMemeUrl('');
       setNewSugMemeTitle('');
+      setNewSugMediaMeta(null);
 
       const data = await memeRequestsService.getRequests();
       const refreshed = data.find((r) => r.id === selectedRequest.id);
@@ -272,9 +330,11 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
         newSugMemeUrl={newSugMemeUrl}
         newSugMemeTitle={newSugMemeTitle}
         onChangeNewSugMemeTitle={setNewSugMemeTitle}
+        newSugMediaType={newSugMediaMeta?.mediaType}
         onClearSelectedMeme={() => {
           setNewSugMemeUrl('');
           setNewSugMemeTitle('');
+          setNewSugMediaMeta(null);
         }}
         isSubmittingSug={isSubmittingSug}
         onClose={onBack}

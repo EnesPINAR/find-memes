@@ -1,11 +1,12 @@
 import React from 'react';
 import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
-import { Check, Award, MessageSquare } from 'lucide-react-native';
+import { Check, Award, MessageSquare, Film } from 'lucide-react-native';
 import {
   CartoonCornerGloss,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
+import { extractYouTubeVideoId } from '../VideoPreviewPlayer';
 import { MemeRequestItem } from '../../types/memeRequest';
 
 interface DetectiveRequestCardProps {
@@ -21,6 +22,11 @@ export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
   const correctSug = request.suggestions.find(
     (s) => s.id === request.correctSuggestionId
   );
+  const isCorrectSugVideo = Boolean(
+    correctSug?.memeUrl &&
+      (extractYouTubeVideoId(correctSug.memeUrl) ||
+        /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(correctSug.memeUrl.trim()))
+  );
 
   return (
     <Pressable onPress={() => onPress(request)} style={styles.requestCard}>
@@ -34,8 +40,13 @@ export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
         {/* Author & Status Row */}
         <View style={styles.reqHeaderRow}>
           <View style={styles.reqUserRow}>
-            <View style={styles.avatarBubble}>
-              <Text style={{ fontSize: 20 }}>{request.userAvatar || '🐱'}</Text>
+            <View
+              style={[
+                styles.avatarBubble,
+                { backgroundColor: request.userAvatarBg || CARTOON_COLORS.yellow },
+              ]}
+            >
+              <Text style={{ fontSize: 20 }}>{request.userAvatar || '🐹'}</Text>
             </View>
             <View>
               <Text style={styles.reqUserName}>{request.userName}</Text>
@@ -63,23 +74,29 @@ export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
           {request.description}
         </Text>
 
-        {/* Tags */}
-        <View style={styles.reqTagsRow}>
-          {request.tags.slice(0, 4).map((tag, idx) => (
-            <View key={idx} style={styles.reqTagBadge}>
-              <Text style={styles.reqTagText}>#{tag}</Text>
-            </View>
-          ))}
-        </View>
-
         {/* Solved Thumbnail Strip if Solved */}
         {isSolved && correctSug && (
           <View style={styles.solvedPreviewStrip}>
-            <Image
-              source={{ uri: correctSug.memeUrl }}
-              style={styles.solvedPreviewThumb}
-              resizeMode="cover"
-            />
+            {isCorrectSugVideo ? (
+              <View
+                style={[
+                  styles.solvedPreviewThumb,
+                  {
+                    backgroundColor: '#0F172A',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  },
+                ]}
+              >
+                <Film size={20} color={CARTOON_COLORS.yellow} strokeWidth={2.5} />
+              </View>
+            ) : (
+              <Image
+                source={{ uri: correctSug.memeUrl }}
+                style={styles.solvedPreviewThumb}
+                resizeMode="cover"
+              />
+            )}
             <View style={{ flex: 1, paddingLeft: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Award size={13} color="#EAB308" strokeWidth={3} />
@@ -88,6 +105,12 @@ export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
               <Text style={styles.solvedPreviewTitle} numberOfLines={1}>
                 {correctSug.memeTitle || 'Onaylanan Çözüm'}
               </Text>
+              {request.addedToSystem && (
+                <View style={styles.addedToSystemBadge}>
+                  <Check size={11} color="#000000" strokeWidth={3.5} />
+                  <Text style={styles.addedToSystemBadgeText}>Sisteme Eklendi</Text>
+                </View>
+              )}
             </View>
           </View>
         )}
@@ -206,25 +229,24 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#334155',
     lineHeight: 18,
-    marginBottom: 10,
-  },
-  reqTagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
     marginBottom: 12,
   },
-  reqTagBadge: {
-    backgroundColor: '#F1F5F9',
+  addedToSystemBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 5,
+    backgroundColor: CARTOON_COLORS.pastelGreen,
     borderWidth: 1.5,
     borderColor: '#000000',
     borderRadius: 8,
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  reqTagText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11,
+  addedToSystemBadgeText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 10,
     color: '#000000',
   },
   solvedPreviewStrip: {

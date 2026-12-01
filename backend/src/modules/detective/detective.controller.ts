@@ -34,16 +34,16 @@ export class DetectiveController {
   @ApiBearerAuth()
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 15 * 1024 * 1024 },
+      limits: { fileSize: 25 * 1024 * 1024 },
     }),
   )
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Dedektif önerisi için görsel yükle' })
+  @ApiOperation({ summary: 'Dedektif önerisi için görsel veya video yükle' })
   async uploadSuggestionMedia(
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
     if (!file) {
-      throw new BadRequestException('Lütfen yüklenecek bir görsel seçin');
+      throw new BadRequestException('Lütfen yüklenecek bir görsel veya video seçin');
     }
     const result = await this.storageService.uploadFile(file);
     return {
@@ -117,5 +117,16 @@ export class DetectiveController {
     @CurrentUser('id') userId: string,
   ) {
     return this.detectiveService.toggleUpvote(requestId, suggestionId, userId);
+  }
+
+  @Post('requests/:id/mark-added')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Dedektif isteğinin meme olarak sisteme eklendiğini işaretle' })
+  async markAddedToSystem(
+    @Param('id', ParseUUIDPipe) requestId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.detectiveService.markAddedToSystem(requestId, userId);
   }
 }

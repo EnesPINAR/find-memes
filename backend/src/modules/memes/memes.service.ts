@@ -326,6 +326,46 @@ export class MemesService {
     };
   }
 
+  async deletePendingMeme(memeId: string, userId: string) {
+    const meme = await this.prisma.meme.findUnique({
+      where: { id: memeId },
+    });
+
+    if (!meme) {
+      throw new NotFoundException('Meme bulunamadı');
+    }
+
+    if (meme.uploaderId !== userId) {
+      throw new ForbiddenException('Sadece kendi yüklediğiniz memeleri silebilirsiniz');
+    }
+
+    if (meme.status !== MemeStatus.PENDING) {
+      throw new BadRequestException(
+        'Yalnızca onay bekleyen memeler doğrudan silinebilir. Yayındaki memeler için silme talebi oluşturun.',
+      );
+    }
+
+    await this.prisma.meme.delete({
+      where: { id: memeId },
+    });
+
+    try {
+      if (meme.mediaUrl) {
+        await this.storageService.deleteFile(meme.mediaUrl);
+      }
+      if (meme.thumbnailUrl) {
+        await this.storageService.deleteFile(meme.thumbnailUrl);
+      }
+    } catch {
+      // Best-effort storage cleanup
+    }
+
+    return {
+      message: 'Onay bekleyen meme doğrudan silindi',
+      deletedDirectly: true,
+    };
+  }
+
   async createDeleteRequest(memeId: string, dto: MemeDeleteRequestDto, userId: string) {
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
@@ -337,6 +377,10 @@ export class MemesService {
 
     if (meme.uploaderId !== userId) {
       throw new ForbiddenException('Sadece kendi yüklediğiniz memeler için silme talebi oluşturabilirsiniz');
+    }
+
+    if (meme.status === MemeStatus.PENDING) {
+      return this.deletePendingMeme(memeId, userId);
     }
 
     if (meme.status === MemeStatus.PENDING_DELETE) {

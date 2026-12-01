@@ -1,5 +1,5 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString } from 'class-validator';
 
 export class CreateDetectiveRequestDto {
   @ApiProperty({ example: 'Gözlüklü köpek bilgisayar başında kod yazıyor' })
@@ -11,10 +11,4 @@ export class CreateDetectiveRequestDto {
   @IsString()
   @IsNotEmpty({ message: 'Açıklama boş bırakılamaz' })
   description: string;
-
-  @ApiPropertyOptional({ example: ['köpek', 'yazılımcı'] })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  tags?: string[];
 }

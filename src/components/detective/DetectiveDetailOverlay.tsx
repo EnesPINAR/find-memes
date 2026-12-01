@@ -13,6 +13,7 @@ import {
   Share,
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
+import { useIsFocused } from '@react-navigation/native';
 import {
   ArrowLeft,
   Search,
@@ -25,6 +26,7 @@ import {
   Award,
   Share2,
   Image as ImageIcon,
+  Film,
   Send,
   Link2,
   Maximize2,
@@ -35,7 +37,17 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
+import { VideoPreviewPlayer, extractYouTubeVideoId } from '../VideoPreviewPlayer';
 import { MemeRequestItem, MemeSuggestion } from '../../types/memeRequest';
+
+function isVideoUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return Boolean(
+    extractYouTubeVideoId(trimmed) ||
+      /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(trimmed),
+  );
+}
 
 interface DetectiveDetailOverlayProps {
   asScreen?: boolean;
@@ -51,6 +63,7 @@ interface DetectiveDetailOverlayProps {
   newSugMemeUrl: string;
   newSugMemeTitle: string;
   onChangeNewSugMemeTitle: (val: string) => void;
+  newSugMediaType?: 'image' | 'video';
   onClearSelectedMeme: () => void;
   isSubmittingSug: boolean;
   onClose: () => void;
@@ -58,7 +71,7 @@ interface DetectiveDetailOverlayProps {
   onMarkAsCorrect: (suggestion: MemeSuggestion) => void;
   onToggleUpvote: (suggestionId: string) => void;
   onOpenLightbox: (image: { url: string; title?: string }) => void;
-  onAddAsMeme?: (mediaUrl: string) => void;
+  onAddAsMeme?: (mediaUrl: string, requestId?: string) => void;
   onPickFromDevice: () => void;
   onOpenLinkModal: () => void;
   onOpenSystemMemePicker: () => void;
@@ -79,6 +92,7 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
   newSugMemeUrl,
   newSugMemeTitle,
   onChangeNewSugMemeTitle,
+  newSugMediaType,
   onClearSelectedMeme,
   isSubmittingSug,
   onClose,
@@ -92,6 +106,8 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
   onOpenSystemMemePicker,
   onSubmitSuggestion,
 }) => {
+  const isFocused = useIsFocused();
+  const isSelectedVideo = newSugMediaType === 'video' || isVideoUrl(newSugMemeUrl);
   const content = (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -136,7 +152,12 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
 
               <View style={styles.reqHeaderRow}>
                 <View style={styles.reqUserRow}>
-                  <View style={styles.avatarBubble}>
+                  <View
+                    style={[
+                      styles.avatarBubble,
+                      { backgroundColor: request.userAvatarBg || CARTOON_COLORS.yellow },
+                    ]}
+                  >
                     <Text style={{ fontSize: 22 }}>{request.userAvatar || '🐹'}</Text>
                   </View>
                   <View>
@@ -159,15 +180,6 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
 
               <Text style={styles.detailTitle}>{request.title}</Text>
               <Text style={styles.detailDescription}>{request.description}</Text>
-
-              {/* Tags */}
-              <View style={styles.reqTagsRow}>
-                {request.tags.map((tag, idx) => (
-                  <View key={idx} style={styles.reqTagBadge}>
-                    <Text style={styles.reqTagText}>#{tag}</Text>
-                  </View>
-                ))}
-              </View>
             </View>
           </View>
 
@@ -194,26 +206,36 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
                   )}
                 </View>
 
-                {/* Pinned Meme Image */}
-                <Pressable
-                  style={styles.pinnedImageWrapper}
-                  onPress={() =>
-                    onOpenLightbox({
-                      url: pinnedSuggestion.memeUrl,
-                      title: pinnedSuggestion.memeTitle || 'Aranan Doğru Meme',
-                    })
-                  }
-                >
-                  <ExpoImage
-                    source={{ uri: pinnedSuggestion.memeUrl }}
-                    style={styles.pinnedMemeImage}
-                    contentFit="contain"
-                    cachePolicy="memory-disk"
-                  />
-                  <View style={styles.expandHintIcon} pointerEvents="none">
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                {/* Pinned Meme Media */}
+                {isVideoUrl(pinnedSuggestion.memeUrl) ? (
+                  <View style={styles.pinnedImageWrapper}>
+                    <VideoPreviewPlayer
+                      uri={pinnedSuggestion.memeUrl}
+                      height={220}
+                      paused={!isFocused}
+                    />
                   </View>
-                </Pressable>
+                ) : (
+                  <Pressable
+                    style={styles.pinnedImageWrapper}
+                    onPress={() =>
+                      onOpenLightbox({
+                        url: pinnedSuggestion.memeUrl,
+                        title: pinnedSuggestion.memeTitle || 'Aranan Doğru Meme',
+                      })
+                    }
+                  >
+                    <ExpoImage
+                      source={{ uri: pinnedSuggestion.memeUrl }}
+                      style={styles.pinnedMemeImage}
+                      contentFit="contain"
+                      cachePolicy="memory-disk"
+                    />
+                    <View style={styles.expandHintIcon} pointerEvents="none">
+                      <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                    </View>
+                  </Pressable>
+                )}
 
                 {/* Pinned Info Row */}
                 <View style={styles.pinnedInfoRow}>
@@ -232,7 +254,14 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
                 {/* Suggester Attribution */}
                 <View style={styles.pinnedSuggesterFooter}>
                   <View style={styles.suggesterMiniRow}>
-                    <Text style={{ fontSize: 16 }}>{pinnedSuggestion.userAvatar || '💡'}</Text>
+                    <View
+                      style={[
+                        styles.sugMiniAvatarBubble,
+                        { backgroundColor: pinnedSuggestion.userAvatarBg || CARTOON_COLORS.yellow },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 13 }}>{pinnedSuggestion.userAvatar || '🐹'}</Text>
+                    </View>
                     <Text style={styles.suggesterMiniName}>
                       {pinnedSuggestion.userName} buldu!
                     </Text>
@@ -254,10 +283,17 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
                   </Pressable>
                 </View>
 
-                {!isAdmin && onAddAsMeme && pinnedSuggestion.memeUrl ? (
+                {request.addedToSystem ? (
+                  <View style={styles.addedToSystemBanner}>
+                    <CheckCircle2 size={16} color="#000000" strokeWidth={2.8} />
+                    <Text style={styles.addedToSystemBannerText}>
+                      Bu meme sisteme eklendi
+                    </Text>
+                  </View>
+                ) : !isAdmin && onAddAsMeme && pinnedSuggestion.memeUrl ? (
                   <CartoonButton
                     label="Meme Olarak Ekle"
-                    onPress={() => onAddAsMeme(pinnedSuggestion.memeUrl)}
+                    onPress={() => onAddAsMeme(pinnedSuggestion.memeUrl, request.id)}
                     bgColor={CARTOON_COLORS.yellow}
                     icon={<Plus size={16} color="#000000" strokeWidth={3} />}
                     borderRadius={14}
@@ -306,8 +342,13 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
                   <View style={styles.sugCardInner}>
                     {/* Suggester info */}
                     <View style={styles.sugUserRow}>
-                      <View style={styles.sugAvatarBubble}>
-                        <Text style={{ fontSize: 18 }}>{sug.userAvatar || '😎'}</Text>
+                      <View
+                        style={[
+                          styles.sugAvatarBubble,
+                          { backgroundColor: sug.userAvatarBg || CARTOON_COLORS.yellow },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 18 }}>{sug.userAvatar || '🐹'}</Text>
                       </View>
                       <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -338,27 +379,37 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
                       </Pressable>
                     </View>
 
-                    {/* Meme Image */}
+                    {/* Meme Media */}
                     {sug.memeUrl ? (
-                      <Pressable
-                        style={styles.sugImageWrapper}
-                        onPress={() =>
-                          onOpenLightbox({
-                            url: sug.memeUrl,
-                            title: sug.memeTitle || 'Önerilen Meme',
-                          })
-                        }
-                      >
-                        <ExpoImage
-                          source={{ uri: sug.memeUrl }}
-                          style={styles.sugMemeImage}
-                          contentFit="contain"
-                          cachePolicy="memory-disk"
-                        />
-                        <View style={styles.expandHintIcon} pointerEvents="none">
-                          <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                      isVideoUrl(sug.memeUrl) ? (
+                        <View style={styles.sugImageWrapper}>
+                          <VideoPreviewPlayer
+                            uri={sug.memeUrl}
+                            height={195}
+                            paused={!isFocused}
+                          />
                         </View>
-                      </Pressable>
+                      ) : (
+                        <Pressable
+                          style={styles.sugImageWrapper}
+                          onPress={() =>
+                            onOpenLightbox({
+                              url: sug.memeUrl,
+                              title: sug.memeTitle || 'Önerilen Meme',
+                            })
+                          }
+                        >
+                          <ExpoImage
+                            source={{ uri: sug.memeUrl }}
+                            style={styles.sugMemeImage}
+                            contentFit="contain"
+                            cachePolicy="memory-disk"
+                          />
+                          <View style={styles.expandHintIcon} pointerEvents="none">
+                            <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                          </View>
+                        </Pressable>
+                      )
                     ) : null}
 
                     {/* Title & Comment */}
@@ -395,11 +446,28 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
         <View style={[styles.bottomSugBar, { paddingBottom: Math.max(insetBottom + 8, 16) }]}>
           {newSugMemeUrl.length > 0 && (
             <View style={styles.selectedMemeBox}>
-              <Image source={{ uri: newSugMemeUrl }} style={styles.selectedMemeThumb} />
+              {isSelectedVideo ? (
+                <View
+                  style={[
+                    styles.selectedMemeThumb,
+                    {
+                      backgroundColor: '#0F172A',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  ]}
+                >
+                  <Film size={22} color={CARTOON_COLORS.yellow} strokeWidth={2.5} />
+                </View>
+              ) : (
+                <Image source={{ uri: newSugMemeUrl }} style={styles.selectedMemeThumb} />
+              )}
               <View style={{ flex: 1, justifyContent: 'center' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 2 }}>
                   <CheckCircle2 size={12} color="#16A34A" strokeWidth={3} />
-                  <Text style={styles.selectedMemeBadgeLabel}>Görsel Eklendi</Text>
+                  <Text style={styles.selectedMemeBadgeLabel}>
+                    {isSelectedVideo ? 'Video Eklendi' : 'Görsel Eklendi'}
+                  </Text>
                 </View>
                 <TextInput
                   value={newSugMemeTitle}
@@ -771,10 +839,37 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingVertical: 10,
   },
+  addedToSystemBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    backgroundColor: CARTOON_COLORS.pastelGreen,
+    borderWidth: 2,
+    borderColor: '#000000',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  addedToSystemBannerText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 13,
+    color: '#000000',
+  },
   suggesterMiniRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  sugMiniAvatarBubble: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   suggesterMiniName: {
     ...CARTOON_FONTS.bold,

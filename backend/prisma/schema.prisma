@@ -212,7 +212,6 @@ model DetectiveRequest {
   userId              String
   title               String
   description         String
-  tags                String[]               @default([])
   status              DetectiveRequestStatus @default(OPEN)
   correctSuggestionId String?
   addedToSystem       Boolean                @default(false)

@@ -607,6 +607,12 @@ export const memesApi = {
     });
   },
 
+  async deletePending(memeId: string) {
+    return request<{ message: string; deletedDirectly: boolean }>(`/api/memes/${memeId}`, {
+      method: 'DELETE',
+    });
+  },
+
   async deleteRequest(memeId: string, reason: string, note?: string) {
     return request<any>(`/api/memes/${memeId}/delete-request`, {
       method: 'POST',
@@ -983,17 +989,33 @@ export const adminApi = {
 // ==================== DETECTIVE API ====================
 
 export const detectiveApi = {
-  async uploadSuggestionImage(fileUri: string): Promise<{ url: string; thumbnailUrl?: string | null }> {
+  async uploadSuggestionImage(
+    fileUri: string,
+    options?: {
+      mediaType?: 'image' | 'video';
+      fileName?: string | null;
+      mimeType?: string | null;
+    },
+  ): Promise<{ url: string; thumbnailUrl?: string | null }> {
+    const isVideo =
+      options?.mediaType === 'video' ||
+      Boolean(options?.mimeType?.startsWith('video/')) ||
+      /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(fileUri.trim());
+    const fileName =
+      options?.fileName || (isVideo ? 'suggestion.mp4' : 'suggestion.jpg');
+    const mimeType =
+      options?.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg');
+
     const formData = new FormData();
     if (Platform.OS === 'web') {
       const blobRes = await fetch(fileUri);
       const blob = await blobRes.blob();
-      formData.append('file', blob, 'suggestion.jpg');
+      formData.append('file', blob, fileName);
     } else {
       formData.append('file', {
         uri: fileUri,
-        name: 'suggestion.jpg',
-        type: 'image/jpeg',
+        name: fileName,
+        type: mimeType,
       } as any);
     }
     return uploadFormData<{ url: string; thumbnailUrl?: string | null }>(
@@ -1009,7 +1031,6 @@ export const detectiveApi = {
   async createRequest(data: {
     title: string;
     description: string;
-    tags: string[];
   }): Promise<any> {
     return request<any>('/api/detective/requests', {
       method: 'POST',
@@ -1048,6 +1069,12 @@ export const detectiveApi = {
       `/api/detective/requests/${requestId}/suggestions/${suggestionId}/upvote`,
       { method: 'POST' },
     );
+  },
+
+  async markAddedToSystem(requestId: string): Promise<any> {
+    return request<any>(`/api/detective/requests/${requestId}/mark-added`, {
+      method: 'POST',
+    });
   },
 };
 

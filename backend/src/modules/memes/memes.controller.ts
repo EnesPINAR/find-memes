@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Delete,
   Body,
   Param,
   Query,
@@ -111,6 +112,21 @@ export class MemesController {
     @CurrentUser('id') userId: string,
   ) {
     return this.memesService.suggestTag(memeId, dto, userId);
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Onay bekleyen (PENDING) meme yüklemesini doğrudan siler',
+  })
+  @ApiResponse({ status: 200, description: 'Onay bekleyen meme doğrudan silindi' })
+  @ApiResponse({ status: 403, description: 'Sadece yükleyici silebilir' })
+  async deletePending(
+    @Param('id', ParseUUIDPipe) memeId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.memesService.deletePendingMeme(memeId, userId);
   }
 
   @Post(':id/delete-request')

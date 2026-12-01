@@ -24,8 +24,6 @@ interface DetectiveNewRequestModalProps {
   onChangeTitle: (val: string) => void;
   description: string;
   onChangeDescription: (val: string) => void;
-  tags: string;
-  onChangeTags: (val: string) => void;
   isCreating: boolean;
   onClose: () => void;
   onSubmit: () => void;
@@ -37,8 +35,6 @@ export const DetectiveNewRequestModal: React.FC<DetectiveNewRequestModalProps> =
   onChangeTitle,
   description,
   onChangeDescription,
-  tags,
-  onChangeTags,
   isCreating,
   onClose,
   onSubmit,
@@ -104,16 +100,6 @@ export const DetectiveNewRequestModal: React.FC<DetectiveNewRequestModalProps> =
                 multiline
                 numberOfLines={4}
                 textAlignVertical="top"
-              />
-
-              {/* Tags Input */}
-              <Text style={styles.inputLabel}>Etiketler (Virgülle ayırın)</Text>
-              <TextInput
-                value={tags}
-                onChangeText={onChangeTags}
-                placeholder="kedi, bağıran kadın, tartışma, sarışın"
-                placeholderTextColor="#94A3B8"
-                style={styles.cartoonInput}
               />
             </ScrollView>
 

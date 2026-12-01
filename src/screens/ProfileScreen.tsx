@@ -804,6 +804,46 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleRequestDeleteMeme = (meme: MemeItem) => {
+    if (meme.status === 'PENDING') {
+      const performDirectDelete = async () => {
+        setDetailModalVisible(false);
+        try {
+          await memesApi.deletePending(meme.id);
+          setLiveUploadedMemes((prev) => prev.filter((m) => m.id !== meme.id));
+          setLiveSavedMemes((prev) => prev.filter((m) => m.id !== meme.id));
+          setLiveStarredMemes((prev) => prev.filter((m) => m.id !== meme.id));
+          Alert.alert(
+            'Meme Silindi',
+            `"${meme.title}" onay bekleyen listeden doğrudan silindi.`
+          );
+        } catch (err: any) {
+          Alert.alert(
+            'Silme Hatası',
+            err?.message || 'Meme silinirken bir sorun oluştu.'
+          );
+        }
+      };
+
+      const confirmMsg = `"${meme.title}" henüz onaylanmadı. Yüklemekten vazgeçip bu meme'i doğrudan silmek istiyor musunuz?`;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (window.confirm(`Onay Bekleyen Meme'i Sil\n\n${confirmMsg}`)) {
+          void performDirectDelete();
+        }
+      } else {
+        Alert.alert("Onay Bekleyen Meme'i Sil", confirmMsg, [
+          { text: 'Vazgeç', style: 'cancel' },
+          {
+            text: 'Sil',
+            style: 'destructive',
+            onPress: () => {
+              void performDirectDelete();
+            },
+          },
+        ]);
+      }
+      return;
+    }
+
     setSelectedMeme(meme);
     setDetailModalVisible(false);
     setSelectedDeleteReason(DELETE_REQUEST_REASONS[0]);

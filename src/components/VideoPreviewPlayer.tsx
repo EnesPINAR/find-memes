@@ -160,6 +160,8 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   const videoSource = {
     uri,
@@ -174,6 +176,15 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
 
   useEffect(() => {
     const playSub = player.addListener('playingChange', (event) => {
+      if (pausedRef.current && event.isPlaying) {
+        try {
+          player.pause();
+        } catch {
+          // Ignore pause errors before player is ready
+        }
+        setIsPlaying(false);
+        return;
+      }
       setIsPlaying(event.isPlaying);
       if (event.isPlaying) {
         setHasStarted(true);
@@ -205,7 +216,18 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
     }
   }, [paused, player]);
 
+  useEffect(() => {
+    return () => {
+      try {
+        player.pause();
+      } catch {
+        // Ignore pause errors during unmount
+      }
+    };
+  }, [player]);
+
   const handlePlayPress = () => {
+    if (pausedRef.current) return;
     try {
       setErrorMsg(null);
       setHasStarted(true);
@@ -286,6 +308,19 @@ const WebVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       }
     }
   }, [paused]);
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    return () => {
+      if (videoEl && typeof videoEl.pause === 'function') {
+        try {
+          videoEl.pause();
+        } catch {
+          // Ignore web video pause errors during unmount
+        }
+      }
+    };
+  }, []);
 
   return React.createElement('video', {
     ref: videoRef,

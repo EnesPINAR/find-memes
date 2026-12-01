@@ -6,29 +6,55 @@ function isLocalMediaUri(uri: string): boolean {
   return /^(file|content|ph|assets-library|blob|data):/i.test(uri.trim());
 }
 
-async function prepareAndUploadSuggestionMedia(rawUri: string): Promise<string> {
+function isVideoMedia(
+  uri: string,
+  mediaType?: 'image' | 'video',
+  mimeType?: string | null,
+): boolean {
+  return (
+    mediaType === 'video' ||
+    Boolean(mimeType?.startsWith('video/')) ||
+    /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(uri.trim())
+  );
+}
+
+async function prepareAndUploadSuggestionMedia(
+  rawUri: string,
+  mediaMeta?: {
+    mediaType?: 'image' | 'video';
+    fileName?: string | null;
+    mimeType?: string | null;
+  },
+): Promise<string> {
   const trimmed = rawUri.trim();
   if (!isLocalMediaUri(trimmed)) {
     return trimmed;
   }
 
+  const isVideo = isVideoMedia(trimmed, mediaMeta?.mediaType, mediaMeta?.mimeType);
   let uploadUri = trimmed;
-  try {
-    const context = ImageManipulator.manipulate(trimmed);
-    context.resize({ width: 1080 });
-    const rendered = await context.renderAsync();
-    const saved = await rendered.saveAsync({
-      compress: 0.8,
-      format: SaveFormat.JPEG,
-    });
-    if (saved?.uri) {
-      uploadUri = saved.uri;
+  if (!isVideo) {
+    try {
+      const context = ImageManipulator.manipulate(trimmed);
+      context.resize({ width: 1080 });
+      const rendered = await context.renderAsync();
+      const saved = await rendered.saveAsync({
+        compress: 0.8,
+        format: SaveFormat.JPEG,
+      });
+      if (saved?.uri) {
+        uploadUri = saved.uri;
+      }
+    } catch (err) {
+      console.warn('Detective image compress skipped:', err);
     }
-  } catch (err) {
-    console.warn('Detective image compress skipped:', err);
   }
 
-  const uploaded = await detectiveApi.uploadSuggestionImage(uploadUri);
+  const uploaded = await detectiveApi.uploadSuggestionImage(uploadUri, {
+    mediaType: isVideo ? 'video' : 'image',
+    fileName: mediaMeta?.fileName,
+    mimeType: mediaMeta?.mimeType,
+  });
   return uploaded.url;
 }
 
@@ -57,7 +83,6 @@ export const memeRequestsService = {
   async createRequest(data: {
     title: string;
     description: string;
-    tags: string[];
     userId: string;
     userName: string;
     userAvatar: string;
@@ -65,7 +90,6 @@ export const memeRequestsService = {
     const created = await detectiveApi.createRequest({
       title: data.title,
       description: data.description,
-      tags: data.tags,
     });
     return formatRequestUrls(created);
   },
@@ -79,9 +103,16 @@ export const memeRequestsService = {
       memeUrl: string;
       memeTitle?: string;
       comment?: string;
+      mediaType?: 'image' | 'video';
+      fileName?: string | null;
+      mimeType?: string | null;
     },
   ): Promise<MemeSuggestion> {
-    const remoteOrExistingUrl = await prepareAndUploadSuggestionMedia(data.memeUrl);
+    const remoteOrExistingUrl = await prepareAndUploadSuggestionMedia(data.memeUrl, {
+      mediaType: data.mediaType,
+      fileName: data.fileName,
+      mimeType: data.mimeType,
+    });
     const created = await detectiveApi.addSuggestion(requestId, {
       memeUrl: remoteOrExistingUrl,
       memeTitle: data.memeTitle,
@@ -102,5 +133,10 @@ export const memeRequestsService = {
 
   async toggleUpvote(requestId: string, suggestionId: string): Promise<void> {
     await detectiveApi.toggleUpvote(requestId, suggestionId);
+  },
+
+  async markAddedToSystem(requestId: string): Promise<MemeRequestItem> {
+    const updated = await detectiveApi.markAddedToSystem(requestId);
+    return formatRequestUrls(updated);
   },
 };

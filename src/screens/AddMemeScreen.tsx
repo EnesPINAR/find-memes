@@ -14,6 +14,7 @@ import {
   Animated,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { ArrowLeft, UploadCloud, AlertCircle } from 'lucide-react-native';
@@ -42,6 +43,7 @@ interface AddMemeScreenProps {
   onTabPress: (tab: TabType) => void;
   defaultTag?: string;
   initialMediaUrl?: string;
+  detectiveRequestId?: string;
   currentUserNickname?: string;
 }
 
@@ -55,9 +57,11 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   onTabPress,
   defaultTag = '',
   initialMediaUrl = '',
+  detectiveRequestId,
   currentUserNickname = 'enes',
 }) => {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const { width: windowWidth } = useWindowDimensions();
   const topInset =
     Platform.OS === 'web' && windowWidth > 500 ? 48 : Math.max(insets.top, 20);
@@ -67,7 +71,13 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   );
   const [selectedMedia, setSelectedMedia] = useState<SelectedMedia | null>(null);
   const [mediaUrl, setMediaUrl] = useState(initialMediaUrl || '');
-  const [urlMediaType, setUrlMediaType] = useState<'image' | 'video'>('image');
+  const [urlMediaType, setUrlMediaType] = useState<'image' | 'video'>(() => {
+    const trimmed = (initialMediaUrl || '').trim();
+    return extractYouTubeVideoId(trimmed) ||
+      /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(trimmed)
+      ? 'video'
+      : 'image';
+  });
 
   const [title, setTitle] = useState('');
   const [tagInput, setTagInput] = useState('');
@@ -78,8 +88,15 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
 
   useEffect(() => {
     if (initialMediaUrl) {
+      const trimmed = initialMediaUrl.trim();
       setMediaMode('url');
       setMediaUrl(initialMediaUrl);
+      setUrlMediaType(
+        extractYouTubeVideoId(trimmed) ||
+          /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(trimmed)
+          ? 'video'
+          : 'image'
+      );
       setSelectedMedia(null);
       setTitle('');
       setAddedTags([]);
@@ -89,6 +106,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isVideoPaused = !isFocused || isSubmitting;
   const [loadingDots, setLoadingDots] = useState('.');
   const uploadPulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -445,6 +463,11 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     }
 
     setIsSubmitting(false);
+    setSelectedMedia(null);
+    setMediaUrl('');
+    setTitle('');
+    setTagInput('');
+    setAddedTags([]);
 
     const pendingMemeItem: MemeItem = {
       id: createdMemeId || `pending-${Date.now()}`,
@@ -529,6 +552,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
             onClearMediaUrl={() => setMediaUrl('')}
             urlMediaType={urlMediaType}
             onSelectUrlMediaType={setUrlMediaType}
+            isVideoPaused={isVideoPaused}
           />
 
           {/* 2. Meme Title Input (Required) */}

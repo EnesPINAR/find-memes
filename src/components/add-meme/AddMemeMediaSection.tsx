@@ -51,6 +51,7 @@ interface AddMemeMediaSectionProps {
   onClearMediaUrl: () => void;
   urlMediaType: 'image' | 'video';
   onSelectUrlMediaType: (type: 'image' | 'video') => void;
+  isVideoPaused?: boolean;
 }
 
 const formatDuration = (ms?: number | null) => {
@@ -73,6 +74,7 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
   onClearMediaUrl,
   urlMediaType,
   onSelectUrlMediaType,
+  isVideoPaused = false,
 }) => {
   return (
     <View style={styles.sectionBlock}>
@@ -121,7 +123,11 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
             contentStyle={styles.mediaPreviewCard}
           >
             {selectedMedia.mediaType === 'video' ? (
-              <VideoPreviewPlayer uri={selectedMedia.uri} height={220} />
+              <VideoPreviewPlayer
+                uri={selectedMedia.uri}
+                height={220}
+                paused={isVideoPaused}
+              />
             ) : (
               <View style={styles.previewImageContainer}>
                 <Image
@@ -317,7 +323,11 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
           {/^https?:\/\/.+/i.test(mediaUrl.trim()) && (
             <View style={styles.urlPreviewBox}>
               {urlMediaType === 'video' ? (
-                <VideoPreviewPlayer uri={mediaUrl.trim()} height={175} />
+                <VideoPreviewPlayer
+                  uri={mediaUrl.trim()}
+                  height={175}
+                  paused={isVideoPaused}
+                />
               ) : (
                 <Image
                   source={{ uri: mediaUrl.trim() }}

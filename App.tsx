@@ -45,7 +45,7 @@ enableScreens(true);
 export type RootStackParamList = {
   SearchHome: undefined;
   SearchResults: { query: string };
-  AddMeme: { defaultTag?: string; initialMediaUrl?: string } | undefined;
+  AddMeme: { defaultTag?: string; initialMediaUrl?: string; detectiveRequestId?: string } | undefined;
   Explore: undefined;
   Profile: undefined;
   Auth: undefined;
@@ -202,7 +202,7 @@ export default function App() {
     }
   };
 
-  const handleOpenAddMeme = (tag?: string, initialMediaUrl?: string) => {
+  const handleOpenAddMeme = (tag?: string, initialMediaUrl?: string, detectiveRequestId?: string) => {
     if (!currentUser) {
       Alert.alert(
         'Giriş Yapmalısınız 🔒',
@@ -226,7 +226,11 @@ export default function App() {
     const targetTag = tag !== undefined ? tag : '';
     setActiveDefaultTag(targetTag);
     if (navigationRef.isReady()) {
-      navigationRef.navigate('AddMeme', { defaultTag: targetTag, initialMediaUrl });
+      navigationRef.navigate('AddMeme', {
+        defaultTag: targetTag,
+        initialMediaUrl,
+        detectiveRequestId,
+      });
     }
   };
 
@@ -384,6 +388,7 @@ export default function App() {
                   onTabPress={handleTabPress}
                   defaultTag={props.route.params?.defaultTag ?? activeDefaultTag}
                   initialMediaUrl={props.route.params?.initialMediaUrl}
+                  detectiveRequestId={props.route.params?.detectiveRequestId}
                   currentUserNickname={userNickname}
                 />
               )}
@@ -431,7 +436,7 @@ export default function App() {
                   onOpenDetail={(req) => {
                     props.navigation.navigate('MemeDetectiveDetail', { request: req });
                   }}
-                  onAddAsMeme={(url) => handleOpenAddMeme('', url)}
+                  onAddAsMeme={(url, requestId) => handleOpenAddMeme('', url, requestId)}
                 />
               )}
             </Stack.Screen>
@@ -443,7 +448,7 @@ export default function App() {
                   currentUser={currentUser}
                   isAdmin={isAdminOrCeo(currentUser?.role)}
                   onBack={() => props.navigation.goBack()}
-                  onAddAsMeme={(url) => handleOpenAddMeme('', url)}
+                  onAddAsMeme={(url, requestId) => handleOpenAddMeme('', url, requestId)}
                 />
               )}
             </Stack.Screen>

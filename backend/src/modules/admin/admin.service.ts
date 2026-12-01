@@ -15,6 +15,7 @@ import {
   resolveAdminPermissions,
 } from '../../common/constants/admin-permissions';
 import {
+  DetectiveRequestStatus,
   RequestStatus,
   MemeStatus,
   ReportStatus,
@@ -109,6 +110,27 @@ export class AdminService {
             },
           });
         }
+      }
+
+      if (meme.mediaUrl) {
+        const uploadsMatch = meme.mediaUrl.match(/(\/uploads\/.+)$/);
+        const normalizedPath = uploadsMatch ? uploadsMatch[1] : null;
+        await tx.detectiveRequest.updateMany({
+          where: {
+            status: DetectiveRequestStatus.SOLVED,
+            addedToSystem: false,
+            suggestions: {
+              some: {
+                isCorrect: true,
+                OR: [
+                  { memeUrl: meme.mediaUrl },
+                  ...(normalizedPath ? [{ memeUrl: { endsWith: normalizedPath } }] : []),
+                ],
+              },
+            },
+          },
+          data: { addedToSystem: true },
+        });
       }
 
       if (meme.uploaderId) {

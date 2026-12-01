@@ -33,6 +33,7 @@ export class DetectiveService {
           username: true,
           fullName: true,
           avatarEmoji: true,
+          avatarBg: true,
           isActive: true,
         },
       },
@@ -46,6 +47,7 @@ export class DetectiveService {
               username: true,
               fullName: true,
               avatarEmoji: true,
+              avatarBg: true,
               role: true,
             },
           },
@@ -62,10 +64,10 @@ export class DetectiveService {
       id: req.id,
       userId: req.userId,
       userName: req.user?.username || req.user?.fullName || 'İsimsiz Dedektif',
-      userAvatar: req.user?.avatarEmoji || '🕵️‍♂️',
+      userAvatar: req.user?.avatarEmoji || '🐹',
+      userAvatarBg: req.user?.avatarBg || '#FFE600',
       title: req.title,
       description: req.description,
-      tags: Array.isArray(req.tags) ? req.tags : [],
       createdAt: formatRelativeTimeTr(new Date(req.createdAt)),
       status: req.status,
       correctSuggestionId: req.correctSuggestionId || undefined,
@@ -75,7 +77,8 @@ export class DetectiveService {
         requestId: s.requestId,
         userId: s.userId,
         userName: s.user?.username || s.user?.fullName || 'Yardımsever Üye',
-        userAvatar: s.user?.avatarEmoji || '💡',
+        userAvatar: s.user?.avatarEmoji || '🐹',
+        userAvatarBg: s.user?.avatarBg || '#FFE600',
         userBadge:
           s.user?.role === Role.CEO
             ? 'CEO'
@@ -106,18 +109,11 @@ export class DetectiveService {
   }
 
   async createRequest(userId: string, dto: CreateDetectiveRequestDto) {
-    const cleanTags = Array.isArray(dto.tags)
-      ? dto.tags
-          .map((t) => t.trim().replace(/^#/, '').toLowerCase())
-          .filter((t) => t.length > 0)
-      : [];
-
     const created = await this.prisma.detectiveRequest.create({
       data: {
         userId,
         title: dto.title.trim(),
         description: dto.description.trim(),
-        tags: cleanTags,
       },
       include: this.getRequestInclude(),
     });
@@ -152,6 +148,7 @@ export class DetectiveService {
             username: true,
             fullName: true,
             avatarEmoji: true,
+            avatarBg: true,
             role: true,
           },
         },
@@ -182,7 +179,8 @@ export class DetectiveService {
       requestId: sug.requestId,
       userId: sug.userId,
       userName: sug.user?.username || sug.user?.fullName || 'Yardımsever Üye',
-      userAvatar: sug.user?.avatarEmoji || '💡',
+      userAvatar: sug.user?.avatarEmoji || '🐹',
+      userAvatarBg: sug.user?.avatarBg || '#FFE600',
       userBadge:
         sug.user?.role === Role.CEO
           ? 'CEO'
@@ -326,5 +324,22 @@ export class DetectiveService {
     });
 
     return { upvotes, hasUpvoted };
+  }
+
+  async markAddedToSystem(requestId: string, userId?: string) {
+    const request = await this.prisma.detectiveRequest.findUnique({
+      where: { id: requestId },
+    });
+    if (!request) {
+      throw new NotFoundException('İstek bulunamadı');
+    }
+
+    const updated = await this.prisma.detectiveRequest.update({
+      where: { id: requestId },
+      data: { addedToSystem: true },
+      include: this.getRequestInclude(),
+    });
+
+    return this.formatRequest(updated, userId);
   }
 }

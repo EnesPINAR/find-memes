@@ -4,6 +4,7 @@ export interface MemeSuggestion {
   userId: string;
   userName: string;
   userAvatar: string;
+  userAvatarBg?: string;
   userBadge?: string;
   memeUrl: string;
   memeTitle?: string;
@@ -19,9 +20,9 @@ export interface MemeRequestItem {
   userId: string;
   userName: string;
   userAvatar: string;
+  userAvatarBg?: string;
   title: string;
   description: string;
-  tags: string[];
   createdAt: string;
   status: 'OPEN' | 'SOLVED';
   correctSuggestionId?: string;
