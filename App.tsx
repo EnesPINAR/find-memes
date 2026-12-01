@@ -30,13 +30,14 @@ import { MemeItem } from './src/types/meme';
 import { MemeRequestItem } from './src/types/memeRequest';
 import { MOCK_MEMES } from './src/data/mockMemes';
 import { authApi, memesApi, usersApi, getStoredToken, UserProfile } from './src/services/api';
+import { memeRequestsService } from './src/services/memeRequestsService';
 
 enableScreens(true);
 
 export type RootStackParamList = {
   SearchHome: undefined;
   SearchResults: { query: string };
-  AddMeme: { defaultTag?: string } | undefined;
+  AddMeme: { defaultTag?: string; initialMediaUrl?: string } | undefined;
   Explore: undefined;
   Profile: undefined;
   Auth: undefined;
@@ -150,12 +151,12 @@ export default function App() {
       if (navigationRef.isReady()) {
         navigationRef.reset({ index: 0, routes: [{ name: 'AdminManagement' }] });
       }
-      Alert.alert('Yönetici Girişi Yapıldı 🛡️', `${user.displayName} olarak giriş yapıldı. Meme Yönetim Paneli açıldı.`);
+      Alert.alert('Yönetici Girişi Yapıldı 🛡️', `${user.fullName} olarak giriş yapıldı. Meme Yönetim Paneli açıldı.`);
     } else {
       if (navigationRef.isReady()) {
         navigationRef.reset({ index: 0, routes: [{ name: 'SearchHome' }] });
       }
-      Alert.alert('Hoş Geldin! 🎉', `${user.displayName} olarak başarıyla giriş yapıldı.`);
+      Alert.alert('Hoş Geldin! 🎉', `${user.fullName} olarak başarıyla giriş yapıldı.`);
     }
   };
 
@@ -190,7 +191,17 @@ export default function App() {
     }
   };
 
-  const handleOpenAddMeme = (tag?: string) => {
+  const handleOpenAddMeme = (tag?: string, initialMediaUrl?: string) => {
+    if (!currentUser) {
+      Alert.alert(
+        'Giriş Yapmalısınız 🔒',
+        'Yeni meme eklemek için lütfen giriş yapın veya ücretsiz hesap oluşturun.'
+      );
+      if (navigationRef.isReady()) {
+        navigationRef.navigate('Auth');
+      }
+      return;
+    }
     if (currentUser?.role === 'ADMIN') {
       Alert.alert(
         'Yönetici Hesabı 🛡️',
@@ -204,7 +215,7 @@ export default function App() {
     const targetTag = tag !== undefined ? tag : '';
     setActiveDefaultTag(targetTag);
     if (navigationRef.isReady()) {
-      navigationRef.navigate('AddMeme', { defaultTag: targetTag });
+      navigationRef.navigate('AddMeme', { defaultTag: targetTag, initialMediaUrl });
     }
   };
 
@@ -214,11 +225,28 @@ export default function App() {
     }
   };
 
+  const handleOpenDetectiveRequestById = async (requestId: string) => {
+    if (!navigationRef.isReady()) return;
+    try {
+      const requests = await memeRequestsService.getRequests();
+      const found = requests.find((r) => r.id === requestId);
+      if (found) {
+        navigationRef.navigate('MemeDetectiveDetail', { request: found });
+        return;
+      }
+    } catch {
+      // Fallback to MemeDetective list
+    }
+    navigationRef.navigate('MemeDetective');
+  };
+
   const handleTabPress = (tab: TabType) => {
     if (!navigationRef.isReady()) return;
 
     if (tab === 'search') {
       navigationRef.navigate('SearchHome');
+    } else if (tab === 'detective') {
+      navigationRef.navigate('MemeDetective');
     } else if (tab === 'add') {
       if (!currentUser) {
         Alert.alert(
@@ -344,6 +372,7 @@ export default function App() {
                   onAddMeme={handleAddNewMeme}
                   onTabPress={handleTabPress}
                   defaultTag={props.route.params?.defaultTag ?? activeDefaultTag}
+                  initialMediaUrl={props.route.params?.initialMediaUrl}
                   currentUserNickname={userNickname}
                 />
               )}
@@ -365,6 +394,7 @@ export default function App() {
                   onToggleSaveMeme={handleToggleSaveMeme}
                   onLogout={handleLogout}
                   currentUser={currentUser}
+                  onOpenDetectiveRequest={handleOpenDetectiveRequestById}
                 />
               )}
             </Stack.Screen>
@@ -379,6 +409,7 @@ export default function App() {
                   onOpenDetail={(req) => {
                     props.navigation.navigate('MemeDetectiveDetail', { request: req });
                   }}
+                  onAddAsMeme={(url) => handleOpenAddMeme('', url)}
                 />
               )}
             </Stack.Screen>
@@ -390,6 +421,7 @@ export default function App() {
                   currentUser={currentUser}
                   isAdmin={currentUser?.role === 'ADMIN'}
                   onBack={() => props.navigation.goBack()}
+                  onAddAsMeme={(url) => handleOpenAddMeme('', url)}
                 />
               )}
             </Stack.Screen>

@@ -2,58 +2,68 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import {
   View,
   Text,
-  TextInput,
   Pressable,
   StyleSheet,
   ScrollView,
   Image,
-  Modal,
   Share,
   Alert,
   Platform,
-  KeyboardAvoidingView,
   useWindowDimensions,
   Animated,
   PanResponder,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Image as ExpoImage } from 'expo-image';
-import Svg, { Polygon, Defs, RadialGradient, Stop, Rect, Circle, Line, G, Path } from 'react-native-svg';
 import {
   ArrowLeft,
   Plus,
   Compass,
-  Share2,
-  Flag,
-  Maximize2,
-  X,
-  Check,
-  Info,
   Star,
-  Bookmark,
   Edit3,
   Trash2,
   Clock,
   Settings,
-  Lock,
   Bell,
-  Mail,
-  LogOut,
   ShieldAlert,
   Tag,
   CheckCircle2,
   User,
-  Palette,
-  Sparkles,
   Play,
 } from 'lucide-react-native';
 import { ColorfulTitle } from '../components/ColorfulTitle';
-import { StarRating } from '../components/StarRating';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import {
+  ProfileCustomBackground,
+  ProfileBgPattern,
+  ProfileBgTheme,
+  PROFILE_BG_THEMES,
+  PatternOption,
+  PROFILE_PATTERNS,
+  getStoredBgSettings,
+  saveStoredBgSettings,
+} from '../components/profile/ProfileCustomBackground';
+import {
+  ProfileNotificationItem,
+  ProfileNotificationsModal,
+  getStoredNotifications,
+  saveStoredNotifications,
+} from '../components/profile/ProfileNotificationsModal';
+import { ProfileSettingsModal } from '../components/profile/ProfileSettingsModal';
+import { EditProfileModal } from '../components/profile/EditProfileModal';
+import { ProfileMemeDetailModal } from '../components/profile/ProfileMemeDetailModal';
+import {
+  AdminHistoryPreviewModal,
+  DELETE_REQUEST_REASONS,
+  DeleteMemeRequestModal,
+  REPORT_REASONS,
+  ReportMemeModal,
+  SuggestTagModal,
+} from '../components/profile/ProfileActionModals';
 import {
   CartoonCard,
   CartoonButton,
@@ -66,7 +76,10 @@ import { MOCK_MEMES } from '../data/mockMemes';
 import { MemeItem } from '../types/meme';
 
 import { UserProfile, adminApi, AdminHistory, memesApi, usersApi, resolveMediaUrl } from '../services/api';
-import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
+import { extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
+
+export type { ProfileBgPattern, ProfileBgTheme, PatternOption };
+export { PROFILE_BG_THEMES, PROFILE_PATTERNS };
 
 interface ProfileScreenProps {
   onBackToHome: () => void;
@@ -79,382 +92,10 @@ interface ProfileScreenProps {
   onToggleSaveMeme: (memeId: string) => void;
   onLogout?: () => void;
   currentUser?: UserProfile | null;
+  onOpenDetectiveRequest?: (requestId: string) => void;
 }
 
 type ProfileCollectionTab = 'uploaded' | 'starred' | 'saved';
-
-const AVATAR_EMOJIS = ['🐹', '🐱', '🦊', '🐸', '🤖', '😎', '🚀', '🍕'];
-const AVATAR_BG_COLORS = [
-  CARTOON_COLORS.yellow,
-  CARTOON_COLORS.cyan,
-  CARTOON_COLORS.pink,
-  CARTOON_COLORS.green,
-  CARTOON_COLORS.orange,
-  CARTOON_COLORS.purple,
-];
-
-const REPORT_REASONS = [
-  'Telif Hakkı / Çalıntı İçerik',
-  'Uygunsuz veya Rahatsız Edici Görsel',
-  'Yanlış / Alakasız Etiketler',
-  'Spam veya Reklam İçeriği',
-  'Diğer Nedenler',
-];
-
-const DELETE_REQUEST_REASONS = [
-  'Yanlış görsel veya hatalı etiket yükledim',
-  'Daha yüksek kaliteli versiyonunu yükleyeceğim',
-  'Tekrarlanan (kopya) yükleme yaptım',
-  'Diğer Nedenler',
-];
-
-export type ProfileBgPattern =
-  | 'sunburst'
-  | 'polka_dots'
-  | 'bubbles'
-  | 'stripes'
-  | 'checker'
-  | 'zigzag';
-
-export interface ProfileBgTheme {
-  id: string;
-  name: string;
-  primary: string;
-  middle: string;
-  dark: string;
-  accentColor: string;
-}
-
-export const PROFILE_BG_THEMES: ProfileBgTheme[] = [
-  {
-    id: 'ocean_blue',
-    name: 'Okyanus Mavisi',
-    primary: '#3B82F6',
-    middle: '#1D4ED8',
-    dark: '#0F172A',
-    accentColor: '#60A5FA',
-  },
-  {
-    id: 'nebula_purple',
-    name: 'Gece Moru',
-    primary: '#A855F7',
-    middle: '#7C3AED',
-    dark: '#0F172A',
-    accentColor: '#C084FC',
-  },
-  {
-    id: 'sunset_orange',
-    name: 'Günbatımı',
-    primary: '#F59E0B',
-    middle: '#EA580C',
-    dark: '#0F172A',
-    accentColor: '#FBBF24',
-  },
-  {
-    id: 'neon_pink',
-    name: 'Neon Çilek',
-    primary: '#EC4899',
-    middle: '#BE185D',
-    dark: '#0F172A',
-    accentColor: '#F472B6',
-  },
-  {
-    id: 'emerald_mint',
-    name: 'Zümrüt Yeşili',
-    primary: '#10B981',
-    middle: '#059669',
-    dark: '#0F172A',
-    accentColor: '#34D399',
-  },
-  {
-    id: 'carbon_dark',
-    name: 'Derin Karbon',
-    primary: '#475569',
-    middle: '#1E293B',
-    dark: '#020617',
-    accentColor: '#94A3B8',
-  },
-  {
-    id: 'electric_yellow',
-    name: 'Güneş Sarısı',
-    primary: '#FACC15',
-    middle: '#D97706',
-    dark: '#1E1B4B',
-    accentColor: '#FDE047',
-  },
-  {
-    id: 'crimson_red',
-    name: 'Volkan Kırmızısı',
-    primary: '#EF4444',
-    middle: '#B91C1C',
-    dark: '#0F172A',
-    accentColor: '#F87171',
-  },
-];
-
-export interface PatternOption {
-  id: ProfileBgPattern;
-  name: string;
-  emoji: string;
-  description: string;
-}
-
-export const PROFILE_PATTERNS: PatternOption[] = [
-  { id: 'sunburst', name: 'Güneş Işınları', emoji: '🌟', description: 'Retro pop-art ışınları' },
-  { id: 'polka_dots', name: 'Benekler', emoji: '🔘', description: 'Çizgi roman halftone' },
-  { id: 'bubbles', name: 'Kabarcıklar', emoji: '🫧', description: 'Neşeli baloncuklar' },
-  { id: 'stripes', name: 'Hız Çizgileri', emoji: '⚡', description: 'Dinamik manga çizgileri' },
-  { id: 'checker', name: 'Dama Karoları', emoji: '🏁', description: 'Kontrastlı dama deseni' },
-  { id: 'zigzag', name: 'Zikzak Dalgalar', emoji: '〰️', description: 'Retro pop-art zikzak ritmi' },
-];
-
-const BG_PATTERN_STORAGE_KEY = 'memeini_profile_bg_pattern';
-const BG_THEME_STORAGE_KEY = 'memeini_profile_bg_theme';
-
-async function getStoredBgSettings(): Promise<{ pattern: ProfileBgPattern; themeId: string }> {
-  try {
-    if (Platform.OS === 'web') {
-      const p = typeof localStorage !== 'undefined' ? localStorage.getItem(BG_PATTERN_STORAGE_KEY) : null;
-      const t = typeof localStorage !== 'undefined' ? localStorage.getItem(BG_THEME_STORAGE_KEY) : null;
-      let pattern: ProfileBgPattern = (p as ProfileBgPattern) || 'sunburst';
-      if ((pattern as any) === 'clean_glow') pattern = 'zigzag';
-      return {
-        pattern,
-        themeId: t || 'ocean_blue',
-      };
-    } else {
-      const p = await SecureStore.getItemAsync(BG_PATTERN_STORAGE_KEY);
-      const t = await SecureStore.getItemAsync(BG_THEME_STORAGE_KEY);
-      let pattern: ProfileBgPattern = (p as ProfileBgPattern) || 'sunburst';
-      if ((pattern as any) === 'clean_glow') pattern = 'zigzag';
-      return {
-        pattern,
-        themeId: t || 'ocean_blue',
-      };
-    }
-  } catch {
-    return { pattern: 'sunburst', themeId: 'ocean_blue' };
-  }
-}
-
-async function saveStoredBgSettings(pattern: ProfileBgPattern, themeId: string): Promise<void> {
-  try {
-    if (Platform.OS === 'web') {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(BG_PATTERN_STORAGE_KEY, pattern);
-        localStorage.setItem(BG_THEME_STORAGE_KEY, themeId);
-      }
-    } else {
-      await SecureStore.setItemAsync(BG_PATTERN_STORAGE_KEY, pattern);
-      await SecureStore.setItemAsync(BG_THEME_STORAGE_KEY, themeId);
-    }
-  } catch (e) {
-    console.warn('Failed to save background settings:', e);
-  }
-}
-
-interface ProfileCustomBackgroundProps {
-  pattern?: ProfileBgPattern;
-  themeId?: string;
-  previewMode?: boolean;
-}
-
-const ProfileCustomBackground: React.FC<ProfileCustomBackgroundProps> = ({
-  pattern = 'sunburst',
-  themeId = 'ocean_blue',
-  previewMode = false,
-}) => {
-  const activeTheme = useMemo(
-    () => PROFILE_BG_THEMES.find((t) => t.id === themeId) || PROFILE_BG_THEMES[0],
-    [themeId]
-  );
-
-  const numRays = 20;
-  const centerX = 250;
-  const centerY = 380;
-  const radius = 950;
-
-  const rays = useMemo(() => {
-    const arr = [];
-    for (let i = 0; i < numRays; i++) {
-      if (i % 2 === 0) {
-        const angle1 = (i * 2 * Math.PI) / numRays;
-        const angle2 = ((i + 1) * 2 * Math.PI) / numRays;
-        const x1 = centerX + radius * Math.cos(angle1);
-        const y1 = centerY + radius * Math.sin(angle1);
-        const x2 = centerX + radius * Math.cos(angle2);
-        const y2 = centerY + radius * Math.sin(angle2);
-        arr.push(`${centerX},${centerY} ${x1},${y1} ${x2},${y2}`);
-      }
-    }
-    return arr;
-  }, []);
-
-  const dots = useMemo(() => {
-    const arr: { x: number; y: number; r: number }[] = [];
-    for (let x = 20; x <= 480; x += 38) {
-      for (let y = 20; y <= 880; y += 38) {
-        arr.push({ x, y, r: 4 });
-      }
-    }
-    return arr;
-  }, []);
-
-  const bubbles = useMemo(
-    () => [
-      { cx: 60, cy: 90, r: 42 },
-      { cx: 440, cy: 120, r: 56 },
-      { cx: 200, cy: 180, r: 24 },
-      { cx: 80, cy: 290, r: 35 },
-      { cx: 430, cy: 320, r: 48 },
-      { cx: 280, cy: 370, r: 65 },
-      { cx: 120, cy: 460, r: 28 },
-      { cx: 380, cy: 490, r: 38 },
-      { cx: 50, cy: 620, r: 52 },
-      { cx: 450, cy: 650, r: 32 },
-      { cx: 220, cy: 690, r: 45 },
-      { cx: 110, cy: 780, r: 36 },
-      { cx: 370, cy: 810, r: 60 },
-      { cx: 250, cy: 880, r: 25 },
-      { cx: 490, cy: 860, r: 40 },
-    ],
-    []
-  );
-
-  const stripes = useMemo(() => {
-    const arr = [];
-    for (let x = -400; x <= 900; x += 55) {
-      arr.push({ x1: x, y1: -50, x2: x + 400, y2: 950 });
-    }
-    return arr;
-  }, []);
-
-  const checkerSquares = useMemo(() => {
-    const arr: { x: number; y: number; isWhite: boolean }[] = [];
-    const size = 38;
-    for (let x = 0; x < 500; x += size) {
-      for (let y = 0; y < 900; y += size) {
-        const col = Math.floor(x / size);
-        const row = Math.floor(y / size);
-        arr.push({ x, y, isWhite: (col + row) % 2 === 0 });
-      }
-    }
-    return arr;
-  }, []);
-
-  const zigzags = useMemo(() => {
-    const rows: { d: string; key: number }[] = [];
-    const toothHalfWidth = 25;
-    const amp = 13;
-    let idx = 0;
-    for (let y = 15; y <= 915; y += 44) {
-      let d = `M -25 ${y}`;
-      let up = true;
-      for (let x = -25; x <= 525; x += toothHalfWidth) {
-        const nextY = up ? y - amp : y + amp;
-        d += ` L ${x + toothHalfWidth} ${nextY}`;
-        up = !up;
-      }
-      rows.push({ d, key: idx++ });
-    }
-    return rows;
-  }, []);
-
-  const gradId = previewMode ? `profileGrad_prev_${themeId}` : `profileGrad_${themeId}`;
-
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Svg width="100%" height="100%" viewBox="0 0 500 900" preserveAspectRatio="xMidYMid slice">
-        <Defs>
-          <RadialGradient id={gradId} cx="50%" cy="38%" r="65%">
-            <Stop offset="0%" stopColor={activeTheme.primary} />
-            <Stop offset="55%" stopColor={activeTheme.middle} />
-            <Stop offset="100%" stopColor={activeTheme.dark} />
-          </RadialGradient>
-        </Defs>
-        <Rect x="0" y="0" width="500" height="900" fill={`url(#${gradId})`} />
-
-        {pattern === 'sunburst' &&
-          rays.map((points, idx) => (
-            <Polygon key={idx} points={points} fill="rgba(255, 255, 255, 0.065)" />
-          ))}
-
-        {pattern === 'polka_dots' &&
-          dots.map((d, idx) => (
-            <Circle key={idx} cx={d.x} cy={d.y} r={d.r} fill="rgba(255, 255, 255, 0.14)" />
-          ))}
-
-        {pattern === 'bubbles' &&
-          bubbles.map((b, idx) => (
-            <G key={idx}>
-              <Circle
-                cx={b.cx}
-                cy={b.cy}
-                r={b.r}
-                fill="rgba(255, 255, 255, 0.10)"
-                stroke="rgba(255, 255, 255, 0.24)"
-                strokeWidth={2}
-              />
-              <Circle
-                cx={b.cx - b.r * 0.3}
-                cy={b.cy - b.r * 0.3}
-                r={Math.max(2, b.r * 0.18)}
-                fill="rgba(255, 255, 255, 0.40)"
-              />
-            </G>
-          ))}
-
-        {pattern === 'stripes' &&
-          stripes.map((s, idx) => (
-            <Line
-              key={idx}
-              x1={s.x1}
-              y1={s.y1}
-              x2={s.x2}
-              y2={s.y2}
-              stroke="rgba(255, 255, 255, 0.09)"
-              strokeWidth={20}
-            />
-          ))}
-
-        {pattern === 'checker' &&
-          checkerSquares.map((sq, idx) => (
-            <Rect
-              key={idx}
-              x={sq.x}
-              y={sq.y}
-              width={38}
-              height={38}
-              fill={sq.isWhite ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.22)'}
-            />
-          ))}
-
-        {pattern === 'zigzag' &&
-          zigzags.map((z) => (
-            <G key={z.key}>
-              <Path
-                d={z.d}
-                stroke="rgba(0, 0, 0, 0.20)"
-                strokeWidth={7}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-                transform="translate(0, 3)"
-              />
-              <Path
-                d={z.d}
-                stroke="rgba(255, 255, 255, 0.17)"
-                strokeWidth={7}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            </G>
-          ))}
-      </Svg>
-    </View>
-  );
-};
 
 export type AdminCollectionTab = 'approved_memes' | 'deleted_memes' | 'added_tags' | 'reports_history';
 export const ADMIN_TAB_ORDER: AdminCollectionTab[] = [
@@ -476,23 +117,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onToggleSaveMeme,
   onLogout,
   currentUser,
+  onOpenDetectiveRequest,
 }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const topInset =
     Platform.OS === 'web' && windowWidth > 500 ? 48 : Math.max(insets.top, 20);
+  const modalSafePadding = {
+    paddingTop: Math.max(insets.top + 12, 24),
+  };
 
   // User Profile Identity State
-  const [displayName, setDisplayName] = useState(currentUser?.displayName || 'Enes Pınar');
+  const [fullName, setFullName] = useState(currentUser?.fullName || 'Enes Pınar');
   const [bioText, setBioText] = useState(
     currentUser?.bio || 'Her duruma uygun bir meme mutlaka vardır 🎯 Favori meme koleksiyonum ve kendi yüklediklerim.'
   );
   const [avatarEmoji, setAvatarEmoji] = useState(currentUser?.avatarEmoji || '🐹');
   const [avatarBg, setAvatarBg] = useState(currentUser?.avatarBg || CARTOON_COLORS.yellow);
+  const [emailAddress, setEmailAddress] = useState(currentUser?.email || '');
 
   useEffect(() => {
     if (currentUser) {
-      if (currentUser.displayName) setDisplayName(currentUser.displayName);
+      if (currentUser.fullName) setFullName(currentUser.fullName);
+      if (currentUser.email) setEmailAddress(currentUser.email);
       if (currentUser.bio) setBioText(currentUser.bio);
       if (currentUser.avatarEmoji) setAvatarEmoji(currentUser.avatarEmoji);
       if (currentUser.avatarBg) setAvatarBg(currentUser.avatarBg);
@@ -501,7 +148,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Edit Profile Modal State
   const [editModalVisible, setEditModalVisible] = useState(false);
-  const [draftDisplayName, setDraftDisplayName] = useState(displayName);
+  const [draftFullName, setDraftFullName] = useState(fullName);
   const [draftHandle, setDraftHandle] = useState(userNickname);
   const [draftBio, setDraftBio] = useState(bioText);
   const [draftAvatarEmoji, setDraftAvatarEmoji] = useState(avatarEmoji);
@@ -524,7 +171,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Settings (Gear Icon) Modal State (Password change, notifications, email, etc.)
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
-  const [emailAddress, setEmailAddress] = useState('enes@memeini.app');
+  const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -533,50 +180,50 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
   // Notifications (Bell Icon) Modal State & List
+  const notificationsUserKey = currentUser?.id || currentUser?.username || userNickname || 'guest';
   const [notificationsModalVisible, setNotificationsModalVisible] = useState(false);
-  const [notificationsList, setNotificationsList] = useState<
-    {
-      id: string;
-      type: 'tag_approved' | 'meme_approved' | 'rating' | 'delete_request' | 'system';
-      title: string;
-      message: string;
-      time: string;
-      isRead: boolean;
-    }[]
-  >([
-    {
-      id: 'notif-1',
-      type: 'tag_approved',
-      title: 'Etiket Önerin Onaylandı! 🏷️',
-      message: 'Önerdiğin "#yazılımcı" etiketi onaylandı ve meme detayına eklendi.',
-      time: '15 dk önce',
-      isRead: false,
-    },
-    {
-      id: 'notif-2',
-      type: 'meme_approved',
-      title: 'Meme Keşfete Çıktı! 🎉',
-      message: 'Yüklediğin meme moderatör onayından geçerek ana akışta yerini aldı.',
-      time: '2 saat önce',
-      isRead: false,
-    },
-    {
-      id: 'notif-3',
-      type: 'rating',
-      title: 'Yeni Yıldız Puanı ⭐',
-      message: 'Paylaştığın meme bir kullanıcıdan 5 yıldız puanı aldı!',
-      time: '1 gün önce',
-      isRead: true,
-    },
-    {
-      id: 'notif-4',
-      type: 'system',
-      title: "Meme'ini Bul'a Hoş Geldin! 👋",
-      message: 'En komik memeleri keşfet, oyla ve kendi koleksiyonunu oluştur.',
-      time: '3 gün önce',
-      isRead: true,
-    },
-  ]);
+  const [notificationsList, setNotificationsList] = useState<ProfileNotificationItem[]>([]);
+
+  const loadNotifications = useCallback(async () => {
+    const localItems = await getStoredNotifications(notificationsUserKey);
+    if (!currentUser?.id) {
+      setNotificationsList(localItems);
+      return;
+    }
+    try {
+      const serverItems = await usersApi.getNotifications();
+      const welcomeItem = localItems.find((n) => n.id === 'notif-welcome');
+      const serverIds = new Set(serverItems.map((n) => n.id));
+      const merged: ProfileNotificationItem[] = [
+        ...serverItems,
+        ...(welcomeItem && !serverIds.has(welcomeItem.id) ? [welcomeItem] : []),
+      ];
+      setNotificationsList(merged);
+      void saveStoredNotifications(notificationsUserKey, merged);
+    } catch {
+      setNotificationsList(localItems);
+    }
+  }, [notificationsUserKey, currentUser?.id]);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadNotifications();
+    }, [loadNotifications])
+  );
+
+  const updateNotifications = (
+    updater: (prev: ProfileNotificationItem[]) => ProfileNotificationItem[]
+  ) => {
+    setNotificationsList((prev) => {
+      const next = updater(prev);
+      void saveStoredNotifications(notificationsUserKey, next);
+      return next;
+    });
+  };
 
   const unreadNotificationsCount = useMemo(
     () => notificationsList.filter((n) => !n.isRead).length,
@@ -585,24 +232,78 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleOpenNotifications = () => {
     setNotificationsModalVisible(true);
+    void loadNotifications();
   };
 
   const handleMarkAllNotificationsAsRead = () => {
-    setNotificationsList((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    updateNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    if (currentUser?.id) {
+      void usersApi.markAllNotificationsRead().catch(() => {});
+    }
   };
 
   const handleToggleNotificationRead = (id: string) => {
-    setNotificationsList((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: !n.isRead } : n))
+    const target = notificationsList.find((n) => n.id === id);
+    const nextRead = target ? !target.isRead : true;
+    updateNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: nextRead } : n))
     );
+    if (currentUser?.id && id !== 'notif-welcome') {
+      void usersApi.setNotificationRead(id, nextRead).catch(() => {});
+    }
   };
 
   const handleDeleteNotification = (id: string) => {
-    setNotificationsList((prev) => prev.filter((n) => n.id !== id));
+    updateNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (currentUser?.id && id !== 'notif-welcome') {
+      void usersApi.deleteNotification(id).catch(() => {});
+    }
   };
 
   const handleClearAllNotifications = () => {
-    setNotificationsList([]);
+    updateNotifications(() => []);
+    if (currentUser?.id) {
+      void usersApi.clearNotifications().catch(() => {});
+    }
+  };
+
+  const handlePressNotification = (item: ProfileNotificationItem) => {
+    if (item.targetType === 'detective_request' && item.targetId) {
+      if (!item.isRead) {
+        updateNotifications((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+        );
+        if (currentUser?.id && item.id !== 'notif-welcome') {
+          void usersApi.setNotificationRead(item.id, true).catch(() => {});
+        }
+      }
+      setNotificationsModalVisible(false);
+      onOpenDetectiveRequest?.(item.targetId);
+      return;
+    }
+
+    if (item.targetType === 'meme' && item.targetId) {
+      if (!item.isRead) {
+        updateNotifications((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+        );
+        if (currentUser?.id && item.id !== 'notif-welcome') {
+          void usersApi.setNotificationRead(item.id, true).catch(() => {});
+        }
+      }
+      setNotificationsModalVisible(false);
+      const foundMeme = [...liveUploadedMemes, ...liveStarredMemes, ...liveSavedMemes].find(
+        (m) => m.id === item.targetId
+      );
+      if (foundMeme) {
+        handleOpenMemeDetail(foundMeme);
+      } else {
+        onTabPress('explore');
+      }
+      return;
+    }
+
+    handleToggleNotificationRead(item.id);
   };
 
   const isAdmin = currentUser?.role === 'ADMIN';
@@ -1170,7 +871,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleOpenEditProfile = () => {
-    setDraftDisplayName(displayName);
+    setDraftFullName(fullName);
     setDraftHandle(userNickname);
     setDraftBio(bioText);
     setDraftAvatarEmoji(avatarEmoji);
@@ -1203,7 +904,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       fetchUserCollections();
     }
 
-    setDisplayName(draftDisplayName.trim() || 'Meme Avcısı');
+    setFullName(draftFullName.trim() || 'Meme Avcısı');
     setBioText(draftBio.trim() || 'Her duruma uygun bir meme mutlaka vardır 🎯');
     setAvatarEmoji(draftAvatarEmoji);
     setAvatarBg(draftAvatarBg);
@@ -1214,7 +915,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
     if (currentUser) {
       usersApi.updateProfile({
-        displayName: draftDisplayName.trim(),
+        fullName: draftFullName.trim(),
         bio: draftBio.trim(),
         avatarEmoji: draftAvatarEmoji,
         avatarBg: draftAvatarBg,
@@ -1575,7 +1276,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
             <View style={styles.identityTextColumn}>
               <Text style={styles.profileDisplayName} numberOfLines={1}>
-                {displayName}
+                {fullName}
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <View style={styles.handlePill}>
@@ -2251,1423 +1952,197 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         )}
       </ScrollView>
 
-      {/* Settings (Gear Icon) Modal: Password Change, Account, Notifications */}
-      <Modal
+      <ProfileSettingsModal
         visible={settingsModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setSettingsModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.reportOverlay}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setSettingsModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View
-                    style={[
-                      styles.reportBadgeIcon,
-                      { backgroundColor: CARTOON_COLORS.cyan },
-                    ]}
-                  >
-                    <Settings size={16} color="#000000" strokeWidth={2.8} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reportModalTitle}>Hesap Ayarları</Text>
-                    <Text style={styles.reportModalSubtitle}>@{userNickname}</Text>
-                  </View>
-                </View>
+        modalSafePadding={modalSafePadding}
+        userNickname={userNickname}
+        userEmail={currentUser?.email}
+        emailAddress={emailAddress}
+        onChangeEmail={setEmailAddress}
+        currentPassword={currentPassword}
+        onChangeCurrentPassword={(v) => {
+          setCurrentPassword(v);
+          setPasswordError(null);
+          setPasswordMessage(null);
+        }}
+        newPassword={newPassword}
+        onChangeNewPassword={(v) => {
+          setNewPassword(v);
+          setPasswordError(null);
+          setPasswordMessage(null);
+        }}
+        confirmNewPassword={confirmNewPassword}
+        onChangeConfirmNewPassword={(v) => {
+          setConfirmNewPassword(v);
+          setPasswordError(null);
+          setPasswordMessage(null);
+        }}
+        passwordError={passwordError}
+        passwordMessage={passwordMessage}
+        onUpdatePassword={handleUpdatePassword}
+        notificationsEnabled={notificationsEnabled}
+        onToggleNotifications={() => setNotificationsEnabled((prev) => !prev)}
+        isAdmin={isAdmin}
+        onLogout={() => {
+          setSettingsModalVisible(false);
+          if (onLogout) {
+            onLogout();
+          } else {
+            Alert.alert(
+              'Çıkış Yapıldı 👋',
+              'Oturumunuz güvenli bir şekilde kapatıldı.'
+            );
+          }
+        }}
+        onRequestDeleteAccount={() => {
+          setSettingsModalVisible(false);
+          setDeleteAccountModalVisible(true);
+        }}
+        onClose={() => setSettingsModalVisible(false)}
+      />
 
-                <Pressable
-                  onPress={() => setSettingsModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
+      {!isAdmin && (
+        <DeleteAccountModal
+          visible={deleteAccountModalVisible}
+          username={userNickname}
+          onClose={() => setDeleteAccountModalVisible(false)}
+          onDeleted={() => {
+            setDeleteAccountModalVisible(false);
+            if (onLogout) onLogout();
+            Alert.alert(
+              'Hesap Silindi',
+              'Hesabınız pasife alındı ve tüm aktiviteleriniz geçersiz kılındı.'
+            );
+          }}
+        />
+      )}
 
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-              >
-                {/* E-posta Bilgisi */}
-                <View style={styles.settingsSectionHeader}>
-                  <Mail size={15} color="#000000" strokeWidth={2.8} />
-                  <Text style={styles.reportSectionLabel}>E-posta Adresi</Text>
-                </View>
-                <View style={styles.editFieldBox}>
-                  <TextInput
-                    value={emailAddress}
-                    onChangeText={setEmailAddress}
-                    placeholder="ornek@eposta.com"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    placeholderTextColor="#777777"
-                    style={styles.editFieldInput}
-                  />
-                </View>
-
-                {/* Şifre Değiştirme Alanı */}
-                <View style={styles.settingsSectionHeader}>
-                  <Lock size={15} color="#000000" strokeWidth={2.8} />
-                  <Text style={styles.reportSectionLabel}>Şifre Değiştir</Text>
-                </View>
-
-                <View style={styles.editFieldBox}>
-                  <TextInput
-                    value={currentPassword}
-                    onChangeText={(v) => {
-                      setCurrentPassword(v);
-                      setPasswordError(null);
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="Mevcut şifreniz"
-                    secureTextEntry
-                    placeholderTextColor="#777777"
-                    style={styles.editFieldInput}
-                  />
-                </View>
-
-                <View style={styles.editFieldBox}>
-                  <TextInput
-                    value={newPassword}
-                    onChangeText={(v) => {
-                      setNewPassword(v);
-                      setPasswordError(null);
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="Yeni şifre (en az 6 karakter)"
-                    secureTextEntry
-                    placeholderTextColor="#777777"
-                    style={styles.editFieldInput}
-                  />
-                </View>
-
-                <View style={styles.editFieldBox}>
-                  <TextInput
-                    value={confirmNewPassword}
-                    onChangeText={(v) => {
-                      setConfirmNewPassword(v);
-                      setPasswordError(null);
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="Yeni şifre tekrar"
-                    secureTextEntry
-                    placeholderTextColor="#777777"
-                    style={styles.editFieldInput}
-                  />
-                </View>
-
-                {passwordError ? (
-                  <Text style={styles.reportErrorText}>{passwordError}</Text>
-                ) : null}
-
-                {passwordMessage ? (
-                  <Text style={styles.passwordSuccessText}>{passwordMessage}</Text>
-                ) : null}
-
-                <CartoonButton
-                  label="Şifreyi Güncelle"
-                  onPress={handleUpdatePassword}
-                  bgColor={CARTOON_COLORS.green}
-                  icon={<Check size={16} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={16}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-
-                {/* Bildirim Ayarı */}
-                <Pressable
-                  onPress={() => setNotificationsEnabled((prev) => !prev)}
-                  style={styles.notificationToggleRow}
-                >
-                  <View style={styles.notificationLabelGroup}>
-                    <Bell size={16} color="#000000" strokeWidth={2.8} />
-                    <Text style={styles.notificationToggleText}>
-                      Etiket & Onay Bildirimleri
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.togglePill,
-                      notificationsEnabled
-                        ? { backgroundColor: CARTOON_COLORS.green }
-                        : { backgroundColor: '#CBD5E1' },
-                    ]}
-                  >
-                    <Text style={styles.togglePillText}>
-                      {notificationsEnabled ? 'AÇIK' : 'KAPALI'}
-                    </Text>
-                  </View>
-                </Pressable>
-
-                <CartoonButton
-                  label="Hesaptan Çıkış Yap"
-                  onPress={() => {
-                    setSettingsModalVisible(false);
-                    if (onLogout) {
-                      onLogout();
-                    } else {
-                      Alert.alert(
-                        'Çıkış Yapıldı 👋',
-                        'Oturumunuz güvenli bir şekilde kapatıldı.'
-                      );
-                    }
-                  }}
-                  bgColor={CARTOON_COLORS.pastelPink}
-                  icon={<LogOut size={16} color="#000000" strokeWidth={2.8} />}
-                  borderRadius={16}
-                  shadowSize={2.5}
-                  style={[styles.reportSubmitBtn, { marginTop: 8 }]}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Notifications (Bell Icon) Modal */}
-      <Modal
+      <ProfileNotificationsModal
         visible={notificationsModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setNotificationsModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.reportOverlay}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setNotificationsModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View
-                    style={[
-                      styles.reportBadgeIcon,
-                      { backgroundColor: CARTOON_COLORS.yellow },
-                    ]}
-                  >
-                    <Bell size={16} color="#000000" strokeWidth={2.8} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reportModalTitle}>Bildirimler</Text>
-                    <Text style={styles.reportModalSubtitle}>
-                      {unreadNotificationsCount > 0
-                        ? `${unreadNotificationsCount} okunmamış bildirim`
-                        : 'Tüm bildirimler okundu'}
-                    </Text>
-                  </View>
-                </View>
+        modalSafePadding={modalSafePadding}
+        notificationsList={notificationsList}
+        unreadCount={unreadNotificationsCount}
+        notificationsEnabled={notificationsEnabled}
+        onClose={() => setNotificationsModalVisible(false)}
+        onMarkAllRead={handleMarkAllNotificationsAsRead}
+        onClearAll={handleClearAllNotifications}
+        onToggleRead={handleToggleNotificationRead}
+        onPressNotification={handlePressNotification}
+        onDelete={handleDeleteNotification}
+        onToggleNotificationsEnabled={() => {
+          const nextVal = !notificationsEnabled;
+          setNotificationsEnabled(nextVal);
+          if (currentUser) {
+            usersApi.updateProfile({ notificationsEnabled: nextVal }).catch(() => {});
+          }
+        }}
+      />
 
-                <Pressable
-                  onPress={() => setNotificationsModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              {notificationsList.length > 0 && (
-                <View style={styles.notifActionBar}>
-                  {unreadNotificationsCount > 0 ? (
-                    <Pressable
-                      onPress={handleMarkAllNotificationsAsRead}
-                      style={styles.notifActionBtn}
-                    >
-                      <Check size={13} color="#000000" strokeWidth={3} />
-                      <Text style={styles.notifActionText}>Tümünü Okundu Say</Text>
-                    </Pressable>
-                  ) : (
-                    <View style={{ flex: 1 }} />
-                  )}
-
-                  <Pressable
-                    onPress={handleClearAllNotifications}
-                    style={styles.notifActionBtn}
-                  >
-                    <Trash2 size={13} color="#EF4444" strokeWidth={2.6} />
-                    <Text style={[styles.notifActionText, { color: '#EF4444' }]}>
-                      Temizle
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
-
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={false}
-              >
-                {notificationsList.length === 0 ? (
-                  <CartoonCard
-                    borderRadius={18}
-                    shadowOffset={3}
-                    bgColor={CARTOON_COLORS.pastelYellow}
-                    style={{ width: '100%', marginVertical: 14 }}
-                    contentStyle={{ padding: 18, alignItems: 'center' }}
-                  >
-                    <Bell size={32} color="#000000" strokeWidth={2.4} style={{ marginBottom: 8 }} />
-                    <Text style={styles.emptyStateTitle}>Henüz Bildirim Yok!</Text>
-                    <Text style={[styles.emptyStateDesc, { textAlign: 'center' }]}>
-                      Yeni etiket onayları, meme değerlendirmeleri ve duyurular burada görünecektir.
-                    </Text>
-                  </CartoonCard>
-                ) : (
-                  notificationsList.map((item) => {
-                    const isTag = item.type === 'tag_approved';
-                    const isMeme = item.type === 'meme_approved';
-                    const isRating = item.type === 'rating';
-
-                    const badgeBg = isTag
-                      ? CARTOON_COLORS.cyan
-                      : isMeme
-                      ? CARTOON_COLORS.green
-                      : isRating
-                      ? CARTOON_COLORS.yellow
-                      : CARTOON_COLORS.pastelPink;
-
-                    return (
-                      <Pressable
-                        key={item.id}
-                        onPress={() => handleToggleNotificationRead(item.id)}
-                        style={[
-                          styles.notifItemCard,
-                          !item.isRead && styles.notifItemUnread,
-                        ]}
-                      >
-                        <View style={[styles.notifItemIconBadge, { backgroundColor: badgeBg }]}>
-                          {isTag ? (
-                            <Tag size={14} color="#000000" strokeWidth={2.8} />
-                          ) : isMeme ? (
-                            <CheckCircle2 size={14} color="#000000" strokeWidth={2.8} />
-                          ) : isRating ? (
-                            <Star size={14} color="#000000" strokeWidth={2.8} fill="#000000" />
-                          ) : (
-                            <Info size={14} color="#000000" strokeWidth={2.8} />
-                          )}
-                        </View>
-
-                        <View style={styles.notifItemContent}>
-                          <View style={styles.notifItemTopRow}>
-                            <Text style={styles.notifItemTitle} numberOfLines={1}>
-                              {item.title}
-                            </Text>
-                            {!item.isRead && <View style={styles.notifUnreadDot} />}
-                          </View>
-                          <Text style={styles.notifItemMessage}>{item.message}</Text>
-                          <View style={styles.notifItemBottomRow}>
-                            <View style={styles.notifTimeRow}>
-                              <Clock size={11} color="#64748B" />
-                              <Text style={styles.notifTimeText}>{item.time}</Text>
-                            </View>
-
-                            <Pressable
-                              hitSlop={8}
-                              onPress={() => handleDeleteNotification(item.id)}
-                              style={styles.notifDeleteMiniBtn}
-                            >
-                              <X size={13} color="#94A3B8" strokeWidth={2.6} />
-                            </Pressable>
-                          </View>
-                        </View>
-                      </Pressable>
-                    );
-                  })
-                )}
-
-                {/* Bildirim Ayarı Toggle */}
-                <Pressable
-                  onPress={() => {
-                    const nextVal = !notificationsEnabled;
-                    setNotificationsEnabled(nextVal);
-                    if (currentUser) {
-                      usersApi.updateProfile({ notificationsEnabled: nextVal }).catch(() => {});
-                    }
-                  }}
-                  style={[styles.notificationToggleRow, { marginTop: 12, marginBottom: 4 }]}
-                >
-                  <View style={styles.notificationLabelGroup}>
-                    <Bell size={16} color="#000000" strokeWidth={2.8} />
-                    <Text style={styles.notificationToggleText}>
-                      Etiket & Onay Bildirimleri
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.togglePill,
-                      notificationsEnabled
-                        ? { backgroundColor: CARTOON_COLORS.green }
-                        : { backgroundColor: '#CBD5E1' },
-                    ]}
-                  >
-                    <Text style={styles.togglePillText}>
-                      {notificationsEnabled ? 'AÇIK' : 'KAPALI'}
-                    </Text>
-                  </View>
-                </Pressable>
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Edit Profile Modal */}
-      <Modal
+      <EditProfileModal
         visible={editModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setEditModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.reportOverlay}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setEditModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View
-                    style={[
-                      styles.reportBadgeIcon,
-                      { backgroundColor: CARTOON_COLORS.cyan },
-                    ]}
-                  >
-                    <Edit3 size={16} color="#000000" strokeWidth={2.8} />
-                  </View>
-                  <Text style={styles.reportModalTitle}>Profili Düzenle</Text>
-                </View>
+        modalSafePadding={modalSafePadding}
+        draftBgPattern={draftBgPattern}
+        onSelectBgPattern={setDraftBgPattern}
+        draftBgThemeId={draftBgThemeId}
+        onSelectBgThemeId={setDraftBgThemeId}
+        draftAvatarEmoji={draftAvatarEmoji}
+        onSelectAvatarEmoji={setDraftAvatarEmoji}
+        draftAvatarBg={draftAvatarBg}
+        onSelectAvatarBg={setDraftAvatarBg}
+        draftFullName={draftFullName}
+        onChangeFullName={setDraftFullName}
+        draftHandle={draftHandle}
+        onChangeHandle={setDraftHandle}
+        draftBio={draftBio}
+        onChangeBio={setDraftBio}
+        onSave={handleSaveProfile}
+        onClose={() => setEditModalVisible(false)}
+      />
 
-                <Pressable
-                  onPress={() => setEditModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
+      <ProfileMemeDetailModal
+        activeMeme={activeMeme}
+        detailVisible={detailModalVisible}
+        fullscreenVisible={fullscreenVisible}
+        modalSafePadding={modalSafePadding}
+        windowHeight={windowHeight}
+        insetsTop={insets.top}
+        insetsBottom={insets.bottom}
+        isVideo={isVideoUrl(activeMeme.imageUrl, activeMeme.mediaType)}
+        isSaved={isActiveMemeSaved}
+        isOwnMeme={isOwnMeme}
+        isUploadedTab={activeCollectionTab === 'uploaded'}
+        isPendingUpload={isPendingUpload}
+        isPendingDelete={isPendingDelete}
+        activeMemeRating={activeMemeRating}
+        onCloseDetail={() => setDetailModalVisible(false)}
+        onOpenFullscreen={() => {
+          setDetailModalVisible(false);
+          setFullscreenVisible(true);
+        }}
+        onCloseFullscreen={() => setFullscreenVisible(false)}
+        onRateMeme={handleRateMeme}
+        onToggleSaveMeme={onToggleSaveMeme}
+        onShareMeme={handleShareMeme}
+        onTagPress={(tag) => {
+          setDetailModalVisible(false);
+          onSearchTagOrQuery(tag);
+        }}
+        onOpenSuggestTag={handleOpenTagSuggestModal}
+        onOpenReport={handleOpenReportModal}
+        onRequestDelete={handleRequestDeleteMeme}
+      />
 
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-              >
-                {/* Canlı Önizleme Kartı */}
-                <View style={styles.bgPreviewContainer}>
-                  <View style={styles.bgPreviewBox}>
-                    <ProfileCustomBackground
-                      pattern={draftBgPattern}
-                      themeId={draftBgThemeId}
-                      previewMode
-                    />
-                    <View style={styles.bgPreviewOverlay}>
-                      <View
-                        style={[
-                          styles.avatarCircle,
-                          {
-                            backgroundColor: draftAvatarBg,
-                            width: 44,
-                            height: 44,
-                            borderRadius: 22,
-                            borderWidth: 2,
-                          },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 22 }}>{draftAvatarEmoji}</Text>
-                      </View>
-                      <View style={{ flex: 1, marginLeft: 10 }}>
-                        <Text style={styles.bgPreviewName} numberOfLines={1}>
-                          {draftDisplayName || 'Meme Sever'}
-                        </Text>
-                        <Text style={styles.bgPreviewHandle}>@{draftHandle || 'kullanici'}</Text>
-                      </View>
-                      <View style={styles.bgPreviewBadge}>
-                        <Sparkles size={11} color="#000000" strokeWidth={3} />
-                        <Text style={styles.bgPreviewBadgeText}>
-                          {PROFILE_PATTERNS.find((p) => p.id === draftBgPattern)?.name}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Arka Plan Deseni */}
-                <View style={styles.sectionHeaderWithIcon}>
-                  <Sparkles size={15} color="#000000" strokeWidth={2.8} />
-                  <Text style={styles.reportSectionLabel}>Arka Plan Deseni</Text>
-                </View>
-                <View style={styles.patternGrid}>
-                  {PROFILE_PATTERNS.map((item) => {
-                    const isSelected = draftBgPattern === item.id;
-                    return (
-                      <Pressable
-                        key={item.id}
-                        onPress={() => setDraftBgPattern(item.id)}
-                        style={[
-                          styles.patternOptionCard,
-                          isSelected && styles.patternOptionCardSelected,
-                        ]}
-                      >
-                        <Text style={styles.patternEmoji}>{item.emoji}</Text>
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={[
-                              styles.patternName,
-                              isSelected && styles.patternNameSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {item.name}
-                          </Text>
-                          <Text style={styles.patternDesc} numberOfLines={1}>
-                            {item.description}
-                          </Text>
-                        </View>
-                        {isSelected && (
-                          <View style={styles.patternCheckCircle}>
-                            <Check size={11} color="#000000" strokeWidth={3.5} />
-                          </View>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                {/* Arka Plan Rengi */}
-                <View style={styles.sectionHeaderWithIcon}>
-                  <Palette size={15} color="#000000" strokeWidth={2.8} />
-                  <Text style={styles.reportSectionLabel}>Arka Plan Rengi</Text>
-                </View>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.bgThemeScrollContent}
-                >
-                  {PROFILE_BG_THEMES.map((theme) => {
-                    const isSelected = draftBgThemeId === theme.id;
-                    return (
-                      <Pressable
-                        key={theme.id}
-                        onPress={() => setDraftBgThemeId(theme.id)}
-                        style={styles.bgThemeBtnWrapper}
-                      >
-                        <View
-                          style={[
-                            styles.bgThemeCircle,
-                            { backgroundColor: theme.primary },
-                            isSelected && styles.bgThemeCircleSelected,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.bgThemeInnerHalf,
-                              { backgroundColor: theme.middle },
-                            ]}
-                          />
-                          {isSelected && (
-                            <Check size={14} color="#FFFFFF" strokeWidth={3.5} />
-                          )}
-                        </View>
-                        <Text
-                          style={[
-                            styles.bgThemeName,
-                            isSelected && styles.bgThemeNameSelected,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {theme.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-
-                <Text style={styles.reportSectionLabel}>Avatar Seç</Text>
-                <View style={styles.avatarPickerRow}>
-                  {AVATAR_EMOJIS.map((emoji) => {
-                    const isSelected = draftAvatarEmoji === emoji;
-                    return (
-                      <Pressable
-                        key={emoji}
-                        onPress={() => setDraftAvatarEmoji(emoji)}
-                        style={[
-                          styles.avatarOptionBtn,
-                          isSelected && styles.avatarOptionBtnSelected,
-                        ]}
-                      >
-                        <Text style={styles.avatarOptionEmoji}>{emoji}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Avatar Rengi</Text>
-                <View style={styles.colorPickerRow}>
-                  {AVATAR_BG_COLORS.map((color) => {
-                    const isSelected = draftAvatarBg === color;
-                    return (
-                      <Pressable
-                        key={color}
-                        onPress={() => setDraftAvatarBg(color)}
-                        style={[
-                          styles.colorCircleBtn,
-                          { backgroundColor: color },
-                          isSelected && styles.colorCircleSelected,
-                        ]}
-                      >
-                        {isSelected && (
-                          <Check size={14} color="#000000" strokeWidth={3.2} />
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Görünen İsim</Text>
-                <View style={styles.editFieldBox}>
-                  <TextInput
-                    value={draftDisplayName}
-                    onChangeText={setDraftDisplayName}
-                    placeholder="Örn: Enes Pınar"
-                    placeholderTextColor="#777777"
-                    style={styles.editFieldInput}
-                  />
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Kullanıcı Adı (@)</Text>
-                <View style={styles.editFieldBox}>
-                  <TextInput
-                    value={draftHandle}
-                    onChangeText={setDraftHandle}
-                    placeholder="enes"
-                    autoCapitalize="none"
-                    placeholderTextColor="#777777"
-                    style={styles.editFieldInput}
-                  />
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Kısa Biyografi</Text>
-                <View style={styles.reportInputWrapper}>
-                  <TextInput
-                    value={draftBio}
-                    onChangeText={setDraftBio}
-                    placeholder="Hangi durumlarda hangi memeleri kullanırsın?"
-                    placeholderTextColor="#777777"
-                    multiline
-                    numberOfLines={3}
-                    style={styles.reportTextArea}
-                  />
-                </View>
-
-                <CartoonButton
-                  label="Değişiklikleri Kaydet"
-                  onPress={handleSaveProfile}
-                  bgColor={CARTOON_COLORS.green}
-                  icon={<Check size={17} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={18}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Meme Detail Popup Modal (Report Button moved to Top Header Row) */}
-      <Modal
-        visible={detailModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setDetailModalVisible(false)}
-      >
-        <View style={styles.reportOverlay}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setDetailModalVisible(false)}
-          />
-          <View style={styles.detailPopupWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.detailPopupBody}>
-              {/* Header: Full Meme Title + Report (and Delete if own meme) + Close */}
-              <View style={styles.detailHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.detailModalTitle}>
-                    {activeMeme.title}
-                  </Text>
-                  <Text style={styles.detailUploaderSub} numberOfLines={1}>
-                    @{activeMeme.uploaderNickname.replace(/^@+/, '')}
-                  </Text>
-                </View>
-
-                {isOwnMeme && (
-                  <Pressable
-                    onPress={() => handleRequestDeleteMeme(activeMeme)}
-                    style={[
-                      styles.detailDeleteMiniBtn,
-                      isPendingDelete && { backgroundColor: CARTOON_COLORS.orange },
-                    ]}
-                  >
-                    {isPendingDelete ? (
-                      <Clock size={15} color="#000000" strokeWidth={2.8} />
-                    ) : (
-                      <Trash2 size={15} color="#FFFFFF" strokeWidth={2.8} />
-                    )}
-                  </Pressable>
-                )}
-
-                {!isOwnMeme && activeCollectionTab !== 'uploaded' && (
-                  <Pressable
-                    onPress={() => handleOpenReportModal(activeMeme)}
-                    style={styles.detailReportMiniBtn}
-                  >
-                    <CartoonCornerGloss size="xs" top={2} left={2} />
-                    <Flag size={15} color="#FFFFFF" strokeWidth={2.8} />
-                  </Pressable>
-                )}
-
-                <Pressable
-                  onPress={() => setDetailModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              {/* Meme Media Preview Card */}
-              {isVideoUrl(activeMeme.imageUrl, activeMeme.mediaType) ? (
-                <CartoonCard
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={styles.detailMediaCardInner}
-                >
-                  <VideoPreviewPlayer uri={activeMeme.imageUrl} height={215} />
-                  {(isPendingUpload || isPendingDelete) && (
-                    <View style={styles.pinPendingBadge} pointerEvents="none">
-                      <Clock size={10} color="#000000" strokeWidth={2.8} />
-                      <Text style={styles.pinPendingBadgeText}>
-                        {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
-                      </Text>
-                    </View>
-                  )}
-                  <Pressable
-                    onPress={() => {
-                      setDetailModalVisible(false);
-                      setFullscreenVisible(true);
-                    }}
-                    style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
-                  >
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </Pressable>
-                </CartoonCard>
-              ) : (
-                <CartoonCard
-                  onPress={() => {
-                    setDetailModalVisible(false);
-                    setFullscreenVisible(true);
-                  }}
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={styles.detailMediaCardInner}
-                >
-                  <ExpoImage
-                    source={{ uri: activeMeme.imageUrl }}
-                    style={styles.detailMediaImage}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    transition={150}
-                  />
-                  {(isPendingUpload || isPendingDelete) && (
-                    <View style={styles.pinPendingBadge} pointerEvents="none">
-                      <Clock size={10} color="#000000" strokeWidth={2.8} />
-                      <Text style={styles.pinPendingBadgeText}>
-                        {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
-                      </Text>
-                    </View>
-                  )}
-                  <View style={styles.expandHintIcon} pointerEvents="none">
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </View>
-                </CartoonCard>
-              )}
-
-              {/* 5-Star Rating + Save & Share Actions (No overflow!) */}
-              <View style={styles.detailActionsRow}>
-                <StarRating
-                  initialRating={activeMemeRating}
-                  onRate={(r) => handleRateMeme(activeMeme.id, r)}
-                  size={22}
-                />
-
-                <View style={styles.footerActionsGroup}>
-                  <CartoonButton
-                    onPress={() => onToggleSaveMeme(activeMeme.id)}
-                    bgColor={
-                      isActiveMemeSaved
-                        ? CARTOON_COLORS.green
-                        : CARTOON_COLORS.yellow
-                    }
-                    icon={
-                      <Bookmark
-                        size={15}
-                        color="#000000"
-                        fill={isActiveMemeSaved ? '#000000' : 'none'}
-                        strokeWidth={2.8}
-                      />
-                    }
-                    borderRadius={14}
-                    shadowSize={2.5}
-                    style={styles.reportIconBtn}
-                    faceStyle={styles.reportIconFace}
-                  />
-
-                  <CartoonButton
-                    label="Paylaş"
-                    onPress={() => handleShareMeme(activeMeme)}
-                    bgColor={CARTOON_COLORS.cyan}
-                    icon={<Share2 size={15} color="#000000" strokeWidth={2.8} />}
-                    borderRadius={16}
-                    shadowSize={2.5}
-                    style={styles.shareCartoonBtn}
-                    faceStyle={styles.shareCartoonFace}
-                    textStyle={styles.shareCartoonBtnText}
-                  />
-                </View>
-              </View>
-
-              {/* Meme Tags + "+" Suggest Tag */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.detailTagsScroll}
-                contentContainerStyle={styles.memeTagsContainer}
-              >
-                {(activeMeme.tags || []).map((tag, idx) => (
-                  <CartoonBadge
-                    key={`prof-detail-${tag}`}
-                    tag={tag}
-                    index={idx}
-                    onPress={() => {
-                      setDetailModalVisible(false);
-                      onSearchTagOrQuery(tag);
-                    }}
-                  />
-                ))}
-
-                <CartoonButton
-                  onPress={() => handleOpenTagSuggestModal(activeMeme)}
-                  bgColor={CARTOON_COLORS.yellow}
-                  icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={14}
-                  shadowSize={2.5}
-                  style={styles.suggestPlusCartoonBtn}
-                  faceStyle={styles.suggestPlusCartoonFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Delete Meme System Approval Modal ("Meme Silme Talebi") */}
-      <Modal
+      <DeleteMemeRequestModal
         visible={deleteRequestModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setDeleteRequestModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.reportOverlay}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setDeleteRequestModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View style={styles.reportBadgeIcon}>
-                    <Trash2 size={16} color="#FFFFFF" strokeWidth={2.8} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reportModalTitle}>Meme Silme Talebi</Text>
-                    <Text style={styles.reportModalSubtitle}>
-                      {activeMeme.title}
-                    </Text>
-                  </View>
-                </View>
+        memeTitle={activeMeme.title}
+        modalSafePadding={modalSafePadding}
+        selectedReason={selectedDeleteReason}
+        onSelectReason={setSelectedDeleteReason}
+        note={deleteNote}
+        onChangeNote={setDeleteNote}
+        onSubmit={handleSubmitDeleteRequest}
+        onClose={() => setDeleteRequestModalVisible(false)}
+      />
 
-                <Pressable
-                  onPress={() => setDeleteRequestModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
+      <AdminHistoryPreviewModal
+        preview={adminPreviewMedia}
+        insetsTop={insets.top}
+        windowHeight={windowHeight}
+        onClose={() => setAdminPreviewMedia(null)}
+      />
 
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-              >
-                <View style={styles.suggestInfoBanner}>
-                  <CartoonCornerGloss size="xs" top={2} left={3} />
-                  <Info size={18} color="#000000" strokeWidth={2.6} />
-                  <Text style={styles.suggestInfoText}>
-                    Eklediğiniz memelerin silinmesi için sistem (yönetici) onayı
-                    gerekmektedir. Talebiniz onaylandığında meme kaldırılacaktır.
-                  </Text>
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Silme Nedeni</Text>
-                <View style={styles.reasonsList}>
-                  {DELETE_REQUEST_REASONS.map((reason) => {
-                    const isSelected = selectedDeleteReason === reason;
-                    return (
-                      <Pressable
-                        key={reason}
-                        onPress={() => setSelectedDeleteReason(reason)}
-                        style={[
-                          styles.reasonOptionRow,
-                          isSelected && styles.reasonOptionSelected,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.reasonRadioCircle,
-                            isSelected && styles.reasonRadioSelected,
-                          ]}
-                        >
-                          {isSelected && (
-                            <Check size={12} color="#000000" strokeWidth={3.5} />
-                          )}
-                        </View>
-                        <Text style={styles.reasonOptionText}>{reason}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Ek Not (İsteğe Bağlı)</Text>
-                <View style={styles.reportInputWrapper}>
-                  <TextInput
-                    value={deleteNote}
-                    onChangeText={setDeleteNote}
-                    placeholder="Sistem yöneticisine iletmek istediğiniz not..."
-                    placeholderTextColor="#777777"
-                    multiline
-                    numberOfLines={2}
-                    style={styles.reportTextArea}
-                  />
-                </View>
-
-                <CartoonButton
-                  label="Silme Onayına Gönder"
-                  onPress={handleSubmitDeleteRequest}
-                  bgColor="#EF4444"
-                  textColor="#FFFFFF"
-                  icon={<Trash2 size={16} color="#FFFFFF" strokeWidth={2.6} />}
-                  borderRadius={18}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Full-Screen Meme Lightbox Popup Modal */}
-      <Modal
-        visible={fullscreenVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setFullscreenVisible(false)}
-      >
-        <View style={styles.fullscreenBackdrop}>
-          <View
-            style={[
-              styles.fullscreenTopBar,
-              { paddingTop: Math.max(insets.top + 8, 24) },
-            ]}
-          >
-            <View style={styles.fullscreenTitleBlock}>
-              <Text style={styles.fullscreenTitleText}>
-                {activeMeme.title}
-              </Text>
-              <Text style={styles.fullscreenSubText} numberOfLines={1}>
-                @{activeMeme.uploaderNickname.replace(/^@+/, '')}
-              </Text>
-              {(isPendingUpload || isPendingDelete) && (
-                <View
-                  style={{
-                    marginTop: 6,
-                    alignSelf: 'flex-start',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    backgroundColor: CARTOON_COLORS.yellow,
-                    borderWidth: 2,
-                    borderColor: '#000000',
-                    borderRadius: 10,
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                  }}
-                >
-                  <Clock size={11} color="#000000" strokeWidth={2.8} />
-                  <Text
-                    style={{
-                      ...CARTOON_FONTS.extraBold,
-                      fontSize: 11,
-                      color: '#000000',
-                    }}
-                  >
-                    {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı Bekliyor'}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <Pressable
-              onPress={() => setFullscreenVisible(false)}
-              style={styles.fullscreenCloseBtn}
-            >
-              <CartoonCornerGloss size="sm" top={2} left={3} />
-              <X size={22} color="#000000" strokeWidth={3} />
-            </Pressable>
-          </View>
-
-          {isVideoUrl(activeMeme.imageUrl, activeMeme.mediaType) ? (
-            <View style={styles.fullscreenMediaArea}>
-              <View
-                style={{
-                  width: '92%',
-                  borderRadius: 18,
-                  overflow: 'hidden',
-                  borderWidth: 3,
-                  borderColor: '#000000',
-                  backgroundColor: '#000000',
-                }}
-              >
-                <VideoPreviewPlayer
-                  uri={activeMeme.imageUrl}
-                  height={Math.min(windowHeight * 0.56, 380)}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              style={styles.fullscreenMediaArea}
-              onPress={() => setFullscreenVisible(false)}
-            >
-              <ExpoImage
-                source={{ uri: activeMeme.imageUrl }}
-                style={[
-                  styles.fullscreenImage,
-                  { height: windowHeight * 0.68 },
-                ]}
-                contentFit="contain"
-                cachePolicy="memory-disk"
-              />
-            </Pressable>
-          )}
-
-          <View
-            style={[
-              styles.fullscreenBottomBar,
-              { paddingBottom: Math.max(insets.bottom + 18, 28) },
-            ]}
-          >
-            <View style={styles.fullscreenActionRow}>
-              <CartoonButton
-                onPress={() => onToggleSaveMeme(activeMeme.id)}
-                bgColor={
-                  isActiveMemeSaved
-                    ? CARTOON_COLORS.green
-                    : CARTOON_COLORS.yellow
-                }
-                icon={
-                  <Bookmark
-                    size={18}
-                    color="#000000"
-                    fill={isActiveMemeSaved ? '#000000' : 'none'}
-                    strokeWidth={2.8}
-                  />
-                }
-                borderRadius={16}
-                shadowSize={3}
-                style={styles.fullscreenReportBtn}
-                faceStyle={styles.fullscreenReportFace}
-              />
-
-              {!isOwnMeme && activeCollectionTab !== 'uploaded' && (
-                <CartoonButton
-                  onPress={() => {
-                    setFullscreenVisible(false);
-                    handleOpenReportModal(activeMeme);
-                  }}
-                  bgColor="#EF4444"
-                  icon={<Flag size={18} color="#FFFFFF" strokeWidth={2.6} />}
-                  borderRadius={16}
-                  shadowSize={3}
-                  style={styles.fullscreenReportBtn}
-                  faceStyle={styles.fullscreenReportFace}
-                />
-              )}
-
-              <CartoonButton
-                label="Bu Meme'i Paylaş"
-                onPress={() => handleShareMeme(activeMeme)}
-                bgColor={CARTOON_COLORS.cyan}
-                icon={<Share2 size={18} color="#000000" strokeWidth={2.8} />}
-                borderRadius={20}
-                shadowSize={3.5}
-                style={styles.fullscreenShareBtn}
-                faceStyle={styles.fullscreenShareFace}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Admin History Media & Video Preview Modal */}
-      <Modal
-        visible={Boolean(adminPreviewMedia)}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setAdminPreviewMedia(null)}
-      >
-        <View style={styles.fullscreenBackdrop}>
-          <View
-            style={[
-              styles.fullscreenTopBar,
-              { paddingTop: Math.max(insets.top + 8, 24) },
-            ]}
-          >
-            <View style={styles.fullscreenTitleBlock}>
-              <Text style={styles.fullscreenTitleText} numberOfLines={1}>
-                {adminPreviewMedia?.title}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => setAdminPreviewMedia(null)}
-              style={styles.fullscreenCloseBtn}
-            >
-              <CartoonCornerGloss size="sm" top={2} left={3} />
-              <X size={22} color="#000000" strokeWidth={3} />
-            </Pressable>
-          </View>
-
-          {adminPreviewMedia?.isVideo ? (
-            <View style={styles.fullscreenMediaArea}>
-              <View
-                style={{
-                  width: '92%',
-                  borderRadius: 18,
-                  overflow: 'hidden',
-                  borderWidth: 3,
-                  borderColor: '#000000',
-                  backgroundColor: '#000000',
-                }}
-              >
-                <VideoPreviewPlayer
-                  uri={adminPreviewMedia.url}
-                  height={Math.min(windowHeight * 0.56, 360)}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              style={styles.fullscreenMediaArea}
-              onPress={() => setAdminPreviewMedia(null)}
-            >
-              {adminPreviewMedia ? (
-                <ExpoImage
-                  source={{ uri: adminPreviewMedia.url }}
-                  style={[
-                    styles.fullscreenImage,
-                    { height: windowHeight * 0.68 },
-                  ]}
-                  contentFit="contain"
-                  cachePolicy="memory-disk"
-                />
-              ) : null}
-            </Pressable>
-          )}
-        </View>
-      </Modal>
-
-      {/* Report Meme Modal (Shows Meme Title underneath "Meme'i Bildir") */}
-      <Modal
+      <ReportMemeModal
         visible={reportModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setReportModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.reportOverlay}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setReportModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View style={styles.reportBadgeIcon}>
-                    <Flag size={16} color="#FFFFFF" strokeWidth={2.8} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reportModalTitle}>Meme'i Bildir</Text>
-                    <Text style={styles.reportModalSubtitle}>
-                      {activeMeme.title}
-                    </Text>
-                  </View>
-                </View>
+        memeTitle={activeMeme.title}
+        modalSafePadding={modalSafePadding}
+        selectedReason={selectedReason}
+        onSelectReason={(reason) => {
+          setSelectedReason(reason);
+          setReportError(null);
+        }}
+        description={reportDescription}
+        onChangeDescription={(val) => {
+          setReportDescription(val);
+          setReportError(null);
+        }}
+        errorText={reportError}
+        onSubmit={handleSubmitReport}
+        onClose={() => setReportModalVisible(false)}
+      />
 
-                <Pressable
-                  onPress={() => setReportModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={true}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Text style={styles.reportSectionLabel}>Rapor Sebebi</Text>
-                <View style={styles.reasonsList}>
-                  {REPORT_REASONS.map((reason) => {
-                    const isSelected = selectedReason === reason;
-                    return (
-                      <Pressable
-                        key={reason}
-                        onPress={() => {
-                          setSelectedReason(reason);
-                          setReportError(null);
-                        }}
-                        style={[
-                          styles.reasonOptionRow,
-                          isSelected && styles.reasonOptionSelected,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.reasonRadioCircle,
-                            isSelected && styles.reasonRadioSelected,
-                          ]}
-                        >
-                          {isSelected && (
-                            <Check size={12} color="#000000" strokeWidth={3.5} />
-                          )}
-                        </View>
-                        <Text style={styles.reasonOptionText}>{reason}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Açıklama</Text>
-                <View style={styles.reportInputWrapper}>
-                  <TextInput
-                    value={reportDescription}
-                    onChangeText={(val) => {
-                      setReportDescription(val);
-                      setReportError(null);
-                    }}
-                    placeholder="Lütfen bildirim nedeninizi kısaca açıklayın..."
-                    placeholderTextColor="#777777"
-                    multiline
-                    numberOfLines={3}
-                    style={styles.reportTextArea}
-                  />
-                </View>
-
-                {reportError ? (
-                  <Text style={styles.reportErrorText}>{reportError}</Text>
-                ) : null}
-
-                <CartoonButton
-                  label="Raporu Gönder"
-                  onPress={handleSubmitReport}
-                  bgColor="#EF4444"
-                  textColor="#FFFFFF"
-                  icon={<Flag size={16} color="#FFFFFF" strokeWidth={2.6} />}
-                  borderRadius={18}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Suggest Tag Modal */}
-      <Modal
+      <SuggestTagModal
         visible={tagSuggestModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setTagSuggestModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.reportOverlay}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setTagSuggestModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View
-                    style={[
-                      styles.reportBadgeIcon,
-                      { backgroundColor: CARTOON_COLORS.yellow },
-                    ]}
-                  >
-                    <Plus size={18} color="#000000" strokeWidth={3} />
-                  </View>
-                  <Text style={styles.reportModalTitle}>Etiket Öner</Text>
-                </View>
-
-                <Pressable
-                  onPress={() => setTagSuggestModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={true}
-                keyboardShouldPersistTaps="handled"
-              >
-                <View style={styles.suggestInfoBanner}>
-                  <CartoonCornerGloss size="xs" top={2} left={3} />
-                  <Info size={18} color="#000000" strokeWidth={2.6} />
-                  <Text style={styles.suggestInfoText}>
-                    Önerdiğiniz etiketler sistem tarafından incelenip
-                    onaylandığında bu meme'e dahil edilecektir.
-                  </Text>
-                </View>
-
-                <View style={styles.suggestInputRow}>
-                  <View style={styles.suggestTextInputBox}>
-                    <Text style={styles.suggestHashPrefix}>#</Text>
-                    <TextInput
-                      value={suggestTagInput}
-                      onChangeText={(txt) => {
-                        if (txt.includes(',')) {
-                          const parts = txt.split(',');
-                          const lastPart = parts.pop() || '';
-                          addSuggestedTag(parts.join(','));
-                          setSuggestTagInput(lastPart);
-                        } else {
-                          setSuggestTagInput(txt);
-                        }
-                        setSuggestTagError(null);
-                      }}
-                      onSubmitEditing={() => {
-                        if (suggestTagInput.trim()) {
-                          addSuggestedTag(suggestTagInput);
-                          setSuggestTagInput('');
-                        }
-                      }}
-                      placeholder="yeni_etiket yazın..."
-                      placeholderTextColor="#777777"
-                      style={styles.suggestTextInput}
-                      returnKeyType="done"
-                    />
-                  </View>
-
-                  <CartoonButton
-                    label="Ekle"
-                    onPress={() => {
-                      if (suggestTagInput.trim()) {
-                        addSuggestedTag(suggestTagInput);
-                        setSuggestTagInput('');
-                      }
-                    }}
-                    bgColor={CARTOON_COLORS.yellow}
-                    borderRadius={16}
-                    shadowSize={2.5}
-                    faceStyle={styles.suggestAddBtnFace}
-                    textStyle={styles.suggestAddBtnText}
-                  />
-                </View>
-
-                {suggestTagError ? (
-                  <Text style={styles.reportErrorText}>{suggestTagError}</Text>
-                ) : null}
-
-                <CartoonButton
-                  label="Öneriyi Gönder"
-                  onPress={handleSubmitTagSuggestions}
-                  bgColor={CARTOON_COLORS.green}
-                  icon={<Check size={17} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={18}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        modalSafePadding={modalSafePadding}
+        tagInput={suggestTagInput}
+        onChangeTagInput={(val) => {
+          setSuggestTagInput(val);
+          setSuggestTagError(null);
+        }}
+        onAddTag={addSuggestedTag}
+        errorText={suggestTagError}
+        onSubmit={handleSubmitTagSuggestions}
+        onClose={() => setTagSuggestModalVisible(false)}
+      />
 
       <BottomNavBar activeTab="profile" onTabPress={onTabPress} isAdmin={isAdmin} />
     </View>
@@ -4265,787 +2740,5 @@ const styles = StyleSheet.create({
     color: '#334155',
     textAlign: 'center',
     marginTop: 4,
-  },
-  settingsSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-    marginBottom: 6,
-  },
-  passwordSuccessText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 12.5,
-    color: '#16A34A',
-    marginBottom: 8,
-  },
-  notificationToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginTop: 10,
-  },
-  notificationLabelGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  notificationToggleText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 13,
-    color: '#000000',
-  },
-  togglePill: {
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  togglePillText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 11,
-    color: '#000000',
-  },
-  notifActionBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    paddingHorizontal: 2,
-    marginBottom: 8,
-  },
-  notifActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    backgroundColor: 'rgba(0, 0, 0, 0.05)',
-  },
-  notifActionText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11.5,
-    color: '#000000',
-  },
-  notifItemCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: '#000000',
-    padding: 10,
-    marginBottom: 8,
-    gap: 10,
-  },
-  notifItemUnread: {
-    backgroundColor: CARTOON_COLORS.pastelYellow,
-    borderWidth: 2.5,
-  },
-  notifItemIconBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  notifItemContent: {
-    flex: 1,
-  },
-  notifItemTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  notifItemTitle: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 13.5,
-    color: '#000000',
-    flex: 1,
-    paddingRight: 6,
-  },
-  notifUnreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#EF4444',
-  },
-  notifItemMessage: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 12,
-    color: '#334155',
-    lineHeight: 16,
-    marginBottom: 4,
-  },
-  notifItemBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  notifTimeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  notifTimeText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11,
-    color: '#64748B',
-  },
-  notifDeleteMiniBtn: {
-    padding: 2,
-  },
-  /* Background Customization Preview & Selector Styles */
-  bgPreviewContainer: {
-    width: '100%',
-    marginBottom: 12,
-  },
-  bgPreviewBox: {
-    width: '100%',
-    height: 76,
-    borderRadius: 18,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    overflow: 'hidden',
-    position: 'relative',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  bgPreviewOverlay: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    zIndex: 2,
-  },
-  bgPreviewName: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 14,
-    color: '#FFFFFF',
-    textShadowColor: 'rgba(0, 0, 0, 0.75)',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 3,
-  },
-  bgPreviewHandle: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11,
-    color: CARTOON_COLORS.yellow,
-    textShadowColor: 'rgba(0, 0, 0, 0.75)',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 2,
-  },
-  bgPreviewBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  bgPreviewBadgeText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 10.5,
-    color: '#000000',
-  },
-  sectionHeaderWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 6,
-  },
-  patternGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 14,
-  },
-  patternOptionCard: {
-    width: '48.5%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 14,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
-    gap: 8,
-  },
-  patternOptionCardSelected: {
-    backgroundColor: CARTOON_COLORS.pastelYellow,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-  },
-  patternEmoji: {
-    fontSize: 18,
-  },
-  patternName: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11.5,
-    color: '#000000',
-  },
-  patternNameSelected: {
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
-  },
-  patternDesc: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 9.5,
-    color: '#64748B',
-  },
-  patternCheckCircle: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: CARTOON_COLORS.yellow,
-    borderWidth: 1.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bgThemeScrollContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 2,
-    paddingVertical: 4,
-    marginBottom: 14,
-  },
-  bgThemeBtnWrapper: {
-    alignItems: 'center',
-    gap: 4,
-    width: 62,
-  },
-  bgThemeCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  bgThemeCircleSelected: {
-    borderWidth: 3.5,
-    transform: [{ scale: 1.1 }],
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  bgThemeInnerHalf: {
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    bottom: 0,
-    width: '50%',
-    opacity: 0.85,
-  },
-  bgThemeName: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 10,
-    color: '#64748B',
-    textAlign: 'center',
-  },
-  bgThemeNameSelected: {
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
-  },
-  avatarPickerRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingHorizontal: 4,
-    paddingVertical: 4,
-    marginBottom: 12,
-  },
-  avatarOptionBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: '#000000',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarOptionBtnSelected: {
-    backgroundColor: CARTOON_COLORS.yellow,
-    borderWidth: 3,
-  },
-  avatarOptionEmoji: {
-    fontSize: 22,
-  },
-  colorPickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 4,
-    paddingVertical: 4,
-    marginBottom: 12,
-  },
-  colorCircleBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  colorCircleSelected: {
-    borderWidth: 3,
-    transform: [{ scale: 1.08 }],
-  },
-  editFieldBox: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    height: 42,
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  editFieldInput: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 14,
-    color: '#000000',
-  },
-  detailPopupWrapper: {
-    width: '100%',
-    maxWidth: 350,
-    position: 'relative',
-    zIndex: 2,
-  },
-  detailPopupBody: {
-    position: 'relative',
-    zIndex: 2,
-    backgroundColor: '#FFFDF7',
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#000000',
-    padding: 16,
-  },
-  detailHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    marginBottom: 10,
-  },
-  detailModalTitle: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 17,
-    lineHeight: 22,
-    color: '#000000',
-  },
-  detailUploaderSub: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 12.5,
-    color: '#475569',
-  },
-  detailDeleteMiniBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EF4444',
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailReportMiniBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EF4444',
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailMediaCardWrap: {
-    width: '100%',
-    marginBottom: 10,
-  },
-  detailMediaCardInner: {
-    width: '100%',
-    height: 215,
-    backgroundColor: '#0F172A',
-  },
-  detailMediaImage: {
-    width: '100%',
-    height: 215,
-  },
-  detailActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-    paddingHorizontal: 2,
-  },
-  detailTagsScroll: {
-    width: '100%',
-    flexGrow: 0,
-  },
-  expandHintIcon: {
-    position: 'absolute',
-    bottom: 10,
-    right: 10,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  footerActionsGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  shareCartoonBtn: {
-    alignSelf: 'center',
-  },
-  shareCartoonFace: {
-    height: 36,
-    paddingVertical: 0,
-    paddingHorizontal: 13,
-    borderWidth: 2.5,
-  },
-  shareCartoonBtnText: {
-    fontSize: 12.5,
-  },
-  reportIconBtn: {
-    alignSelf: 'center',
-  },
-  reportIconFace: {
-    width: 36,
-    height: 36,
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    borderWidth: 2.5,
-  },
-  suggestPlusCartoonBtn: {
-    alignSelf: 'center',
-  },
-  suggestPlusCartoonFace: {
-    width: 32,
-    height: 28,
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    borderWidth: 2,
-  },
-  fullscreenBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(10, 15, 28, 0.96)',
-    justifyContent: 'space-between',
-  },
-  fullscreenTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    gap: 12,
-  },
-  fullscreenTitleBlock: {
-    flex: 1,
-  },
-  fullscreenTitleText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 20,
-    color: '#FFFFFF',
-  },
-  fullscreenSubText: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 14,
-    color: CARTOON_COLORS.yellow,
-    marginTop: 2,
-  },
-  fullscreenCloseBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: CARTOON_COLORS.pink,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fullscreenMediaArea: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  fullscreenImage: {
-    width: '100%',
-  },
-  fullscreenBottomBar: {
-    width: '100%',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-  },
-  fullscreenActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  fullscreenReportBtn: {
-    alignSelf: 'center',
-  },
-  fullscreenReportFace: {
-    width: 44,
-    height: 44,
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-  },
-  fullscreenShareBtn: {
-    flex: 1,
-  },
-  fullscreenShareFace: {
-    width: '100%',
-    height: 44,
-    paddingVertical: 0,
-  },
-  reportOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(10, 15, 28, 0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  reportCardWrapper: {
-    width: '100%',
-    maxWidth: 350,
-    maxHeight: '100%',
-    flexShrink: 1,
-    position: 'relative',
-    zIndex: 2,
-  },
-  reportCardShadow: {
-    position: 'absolute',
-    top: 5,
-    left: 5,
-    right: -5,
-    bottom: -5,
-    borderRadius: 24,
-    backgroundColor: '#000000',
-    zIndex: 1,
-  },
-  reportCardBody: {
-    position: 'relative',
-    zIndex: 2,
-    maxHeight: '100%',
-    flexShrink: 1,
-    backgroundColor: '#FFFDF7',
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#000000',
-    padding: 18,
-  },
-  reportScrollArea: {
-    flexShrink: 1,
-  },
-  reportScrollContent: {
-    paddingRight: 5,
-    paddingBottom: 10,
-  },
-  reportHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  reportHeaderTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    paddingRight: 8,
-  },
-  reportBadgeIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EF4444',
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reportModalTitle: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 20,
-    color: '#000000',
-  },
-  reportModalSubtitle: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 12.5,
-    color: '#475569',
-    marginTop: 1,
-  },
-  reportCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: CARTOON_COLORS.pastelPink,
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reportSectionLabel: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 14,
-    color: '#000000',
-    marginBottom: 4,
-  },
-  reasonsList: {
-    gap: 6,
-    marginBottom: 12,
-  },
-  reasonOptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  reasonOptionSelected: {
-    backgroundColor: CARTOON_COLORS.pastelYellow,
-  },
-  reasonRadioCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#000000',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reasonRadioSelected: {
-    backgroundColor: CARTOON_COLORS.yellow,
-  },
-  reasonOptionText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 13,
-    color: '#000000',
-    flex: 1,
-  },
-  reportInputWrapper: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 10,
-  },
-  reportTextArea: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 14,
-    color: '#000000',
-    minHeight: 68,
-    textAlignVertical: 'top',
-  },
-  reportErrorText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 12,
-    color: '#DC2626',
-    marginBottom: 8,
-  },
-  reportSubmitBtn: {
-    width: '100%',
-    marginTop: 4,
-    marginBottom: 4,
-  },
-  reportSubmitFace: {
-    width: '100%',
-    height: 44,
-    paddingVertical: 0,
-    borderWidth: 2.5,
-  },
-  suggestInfoBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: CARTOON_COLORS.pastelYellow,
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 14,
-    padding: 10,
-    marginBottom: 12,
-  },
-  suggestInfoText: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 12,
-    color: '#000000',
-    flex: 1,
-  },
-  suggestInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  suggestTextInputBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    height: 40,
-  },
-  suggestHashPrefix: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 16,
-    color: '#000000',
-    marginRight: 4,
-  },
-  suggestTextInput: {
-    flex: 1,
-    ...CARTOON_FONTS.bold,
-    fontSize: 14,
-    color: '#000000',
-  },
-  suggestAddBtnFace: {
-    height: 40,
-    paddingVertical: 0,
-    paddingHorizontal: 14,
-  },
-  suggestAddBtnText: {
-    fontSize: 13,
   },
 });

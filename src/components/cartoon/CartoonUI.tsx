@@ -369,6 +369,7 @@ interface CartoonBadgeProps {
   index?: number;
   onPress?: () => void;
   selected?: boolean;
+  height?: number;
 }
 
 /**
@@ -379,6 +380,7 @@ export const CartoonBadge: React.FC<CartoonBadgeProps> = ({
   index = 0,
   onPress,
   selected = false,
+  height,
 }) => {
   const [pressed, setPressed] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -386,6 +388,9 @@ export const CartoonBadge: React.FC<CartoonBadgeProps> = ({
     ? CARTOON_COLORS.yellow
     : TAG_PALETTE[index % TAG_PALETTE.length];
   const offsetXY = pressed ? 2 : selected || hovered ? 1.5 : 0;
+  const borderW = selected ? 3 : 2.5;
+  const outerRadius = height ? height / 2 : 16;
+  const innerRadius = Math.max(0, outerRadius - borderW);
 
   return (
     <Pressable
@@ -396,22 +401,59 @@ export const CartoonBadge: React.FC<CartoonBadgeProps> = ({
       onHoverOut={() => setHovered(false)}
       style={styles.badgeWrapper}
     >
-      <View pointerEvents="none" style={styles.badgeShadow} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.badgeShadow,
+          height
+            ? {
+                borderRadius: outerRadius,
+                top: 2.5,
+                left: 2.5,
+                right: -2.5,
+                bottom: -2.5,
+              }
+            : null,
+        ]}
+      />
       <View
         style={[
           styles.badgeFace,
           {
-            backgroundColor: bgColor,
-            borderWidth: selected ? 3 : 2.5,
+            backgroundColor: '#000000',
+            borderRadius: outerRadius,
+            padding: borderW,
             transform: [{ translateX: offsetXY }, { translateY: offsetXY }],
           },
+          height ? { height } : null,
         ]}
       >
-        <CartoonCornerGloss size="xs" top={2} left={3} opacity={0.85} />
-        <Text style={styles.badgeText}>
-          #{tag}
-          {selected ? ' ✓' : ''}
-        </Text>
+        <View
+          style={[
+            {
+              backgroundColor: bgColor,
+              borderRadius: innerRadius,
+              overflow: 'hidden',
+              justifyContent: 'center',
+            },
+            height
+              ? {
+                  flex: 1,
+                  paddingHorizontal: 12,
+                  paddingVertical: 0,
+                }
+              : {
+                  paddingHorizontal: 12,
+                  paddingVertical: 5,
+                },
+          ]}
+        >
+          <CartoonCornerGloss size="xs" top={2} left={3} opacity={0.85} />
+          <Text style={styles.badgeText}>
+            #{tag}
+            {selected ? ' ✓' : ''}
+          </Text>
+        </View>
       </View>
     </Pressable>
   );
@@ -421,6 +463,7 @@ interface CartoonSearchInputProps extends TextInputProps {
   onSearchPress?: () => void;
   onClearPress?: () => void;
   rightElement?: React.ReactNode;
+  compact?: boolean;
 }
 
 /**
@@ -431,16 +474,37 @@ export const CartoonSearchInput: React.FC<CartoonSearchInputProps> = ({
   onSearchPress,
   onClearPress,
   rightElement,
+  compact = false,
   ...rest
 }) => {
   return (
     <View style={styles.searchWrapper}>
-      <View pointerEvents="none" style={styles.searchShadow} />
-      <View style={styles.searchBody}>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.searchShadow,
+          compact && { top: 2.5, left: 2.5, borderRadius: 19 },
+        ]}
+      />
+      <View
+        style={[
+          styles.searchBody,
+          compact && {
+            height: 38,
+            borderRadius: 19,
+            borderWidth: 2.5,
+            paddingLeft: 12,
+            paddingRight: 4,
+          },
+        ]}
+      >
         <CartoonCornerGloss size="xs" top={3} left={6} opacity={0.85} />
         <TextInput
           value={value}
-          style={styles.searchInput}
+          style={[
+            styles.searchInput,
+            compact && { fontSize: 13.5, paddingVertical: 0 },
+          ]}
           placeholderTextColor="#555555"
           {...rest}
         />
@@ -519,11 +583,8 @@ const styles = StyleSheet.create({
   badgeFace: {
     position: 'relative',
     zIndex: 2,
-    borderWidth: 2.5,
-    borderColor: '#000000',
     borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    backgroundColor: '#000000',
   },
   badgeText: {
     ...CARTOON_FONTS.extraBold,

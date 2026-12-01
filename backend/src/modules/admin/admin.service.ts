@@ -34,7 +34,7 @@ export class AdminService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
           },
         },
       },
@@ -43,7 +43,7 @@ export class AdminService {
     return pending.map((m) => ({
       id: m.id,
       title: m.title,
-      uploaderName: m.uploader?.displayName || m.uploader?.username || 'Anonim',
+      uploaderName: m.uploader?.fullName || m.uploader?.username || 'Anonim',
       tags: m.tags.map((t) => t.tag.name),
       imageUrl: m.mediaUrl,
       thumbnailUrl: m.thumbnailUrl || null,
@@ -148,7 +148,7 @@ export class AdminService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
           },
         },
       },
@@ -241,7 +241,7 @@ export class AdminService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
           },
         },
       },
@@ -336,7 +336,7 @@ export class AdminService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
           },
         },
       },
@@ -420,7 +420,7 @@ export class AdminService {
       include: {
         tags: { include: { tag: true } },
         uploader: {
-          select: { id: true, username: true, displayName: true },
+          select: { id: true, username: true, fullName: true },
         },
       },
     });
@@ -437,7 +437,7 @@ export class AdminService {
       pendingSuggestedTags,
       pendingReports,
     ] = await Promise.all([
-      this.prisma.user.count(),
+      this.prisma.user.count({ where: { isActive: true } }),
       this.prisma.meme.count({ where: { status: MemeStatus.ACTIVE } }),
       this.prisma.meme.count({ where: { status: MemeStatus.PENDING } }),
       this.prisma.memeDeleteRequest.count({
@@ -484,7 +484,7 @@ export class AdminService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
             },
           },
         },
@@ -505,7 +505,7 @@ export class AdminService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
             },
           },
         },
@@ -528,7 +528,7 @@ export class AdminService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
             },
           },
         },
@@ -542,7 +542,7 @@ export class AdminService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
             },
           },
           tags: {

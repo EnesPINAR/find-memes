@@ -32,7 +32,7 @@ export class SearchService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
               avatarEmoji: true,
               avatarBg: true,
             },
@@ -76,7 +76,7 @@ export class SearchService {
             uploader: {
               OR: [
                 { username: { contains: cleanQuery, mode: 'insensitive' } },
-                { displayName: { contains: cleanQuery, mode: 'insensitive' } },
+                { fullName: { contains: cleanQuery, mode: 'insensitive' } },
               ],
             },
           },
@@ -88,7 +88,7 @@ export class SearchService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
             avatarEmoji: true,
             avatarBg: true,
           },
@@ -124,7 +124,7 @@ export class SearchService {
 
         if (
           meme.uploader.username.toLowerCase().includes(cleanQuery) ||
-          meme.uploader.displayName.toLowerCase().includes(cleanQuery)
+          meme.uploader.fullName.toLowerCase().includes(cleanQuery)
         ) {
           score += 15;
         }
@@ -163,7 +163,7 @@ export class SearchService {
               select: {
                 id: true,
                 username: true,
-                displayName: true,
+                fullName: true,
                 avatarEmoji: true,
                 avatarBg: true,
               },
@@ -201,7 +201,7 @@ export class SearchService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
             avatarEmoji: true,
             avatarBg: true,
           },

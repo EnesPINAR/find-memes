@@ -18,10 +18,10 @@ export class RegisterDto {
   @MinLength(6, { message: 'Şifre en az 6 karakter olmalıdır' })
   password: string;
 
-  @ApiProperty({ example: 'Enes Pınar', description: 'Görünen isim' })
+  @ApiProperty({ example: 'Enes Pınar', description: 'İsim soyisim' })
   @IsString()
-  @IsNotEmpty({ message: 'Görünen isim boş bırakılamaz' })
-  displayName: string;
+  @IsNotEmpty({ message: 'İsim soyisim boş bırakılamaz' })
+  fullName: string;
 
   @ApiPropertyOptional({ example: 'Her duruma uygun bir meme mutlaka vardır 🎯' })
   @IsString()

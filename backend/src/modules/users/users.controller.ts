@@ -2,7 +2,9 @@ import {
   Controller,
   Get,
   Patch,
+  Post,
   Put,
+  Delete,
   Body,
   Param,
   UseGuards,
@@ -11,6 +13,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { UsersService } from './users.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { DeleteAccountDto } from './dto/delete-account.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
@@ -52,6 +55,18 @@ export class UsersController {
     return this.usersService.changePassword(userId, dto);
   }
 
+  @Delete('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Hesabı pasife al ve tüm aktiviteleri geçersiz kıl' })
+  @ApiResponse({ status: 200, description: 'Hesap pasife alındı' })
+  async deleteMyAccount(
+    @CurrentUser('id') userId: string,
+    @Body() dto: DeleteAccountDto,
+  ) {
+    return this.usersService.deleteAccount(userId, dto);
+  }
+
   @Get('me/uploaded')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -81,6 +96,57 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Kaydedilen memeler listesi' })
   async getSavedMemes(@CurrentUser('id') userId: string) {
     return this.usersService.getSavedMemes(userId);
+  }
+
+  @Get('me/notifications')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Kullanıcının bildirimlerini listele' })
+  async getMyNotifications(@CurrentUser('id') userId: string) {
+    return this.usersService.getNotifications(userId);
+  }
+
+  @Patch('me/notifications/:id/read')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Bildirim okundu durumunu güncelle' })
+  async setNotificationRead(
+    @CurrentUser('id') userId: string,
+    @Param('id') notificationId: string,
+    @Body() body: { isRead?: boolean },
+  ) {
+    return this.usersService.setNotificationRead(
+      userId,
+      notificationId,
+      body?.isRead !== undefined ? Boolean(body.isRead) : true,
+    );
+  }
+
+  @Post('me/notifications/read-all')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Tüm bildirimleri okundu işaretle' })
+  async markAllNotificationsRead(@CurrentUser('id') userId: string) {
+    return this.usersService.markAllNotificationsRead(userId);
+  }
+
+  @Delete('me/notifications/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Tek bir bildirimi sil' })
+  async deleteNotification(
+    @CurrentUser('id') userId: string,
+    @Param('id') notificationId: string,
+  ) {
+    return this.usersService.deleteNotification(userId, notificationId);
+  }
+
+  @Delete('me/notifications')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Tüm bildirimleri temizle' })
+  async clearNotifications(@CurrentUser('id') userId: string) {
+    return this.usersService.clearNotifications(userId);
   }
 
   @Get(':username')

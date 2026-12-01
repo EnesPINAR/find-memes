@@ -30,18 +30,19 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         id: true,
         email: true,
         username: true,
-        displayName: true,
+        fullName: true,
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
         role: true,
         notificationsEnabled: true,
+        isActive: true,
         createdAt: true,
       },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('Kullanıcı bulunamadı veya oturum geçersiz');
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Hesap pasife alınmış veya oturum geçersiz');
     }
 
     return user;

@@ -36,17 +36,24 @@ enum RequestStatus {
   REJECTED
 }
 
+enum DetectiveRequestStatus {
+  OPEN
+  SOLVED
+}
+
 model User {
   id                   String              @id @default(uuid())
   email                String              @unique
   passwordHash         String
   username             String              @unique
-  displayName          String
+  fullName             String
   bio                  String              @default("Her duruma uygun bir meme mutlaka vardır 🎯")
   avatarEmoji          String              @default("🐹")
   avatarBg             String              @default("#FFE600")
   role                 Role                @default(USER)
   notificationsEnabled Boolean             @default(true)
+  isActive             Boolean             @default(true)
+  deletedAt            DateTime?
   refreshTokenHash     String?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
@@ -57,7 +64,12 @@ model User {
   reports              Report[]            @relation("UserReports")
   deleteRequests       MemeDeleteRequest[] @relation("UserDeleteRequests")
   suggestedTags        SuggestedTag[]      @relation("UserSuggestedTags")
+  detectiveRequests    DetectiveRequest[]  @relation("UserDetectiveRequests")
+  detectiveSuggestions DetectiveSuggestion[] @relation("UserDetectiveSuggestions")
+  detectiveUpvotes     DetectiveSuggestionUpvote[] @relation("UserDetectiveUpvotes")
+  notifications        Notification[]      @relation("UserNotifications")
 
+  @@index([isActive])
   @@map("users")
 }
 
@@ -114,6 +126,7 @@ model Rating {
   userId    String
   memeId    String
   score     Int
+  isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -122,6 +135,7 @@ model Rating {
 
   @@unique([userId, memeId])
   @@index([memeId])
+  @@index([memeId, isActive])
   @@map("ratings")
 }
 
@@ -189,4 +203,74 @@ model SuggestedTag {
   @@index([memeId])
   @@index([status])
   @@map("suggested_tags")
+}
+
+model DetectiveRequest {
+  id                  String                 @id @default(uuid())
+  userId              String
+  title               String
+  description         String
+  tags                String[]               @default([])
+  status              DetectiveRequestStatus @default(OPEN)
+  correctSuggestionId String?
+  addedToSystem       Boolean                @default(false)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  user        User                  @relation("UserDetectiveRequests", fields: [userId], references: [id], onDelete: Cascade)
+  suggestions DetectiveSuggestion[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("detective_requests")
+}
+
+model DetectiveSuggestion {
+  id        String   @id @default(uuid())
+  requestId String
+  userId    String
+  memeUrl   String
+  memeTitle String?
+  comment   String?
+  isCorrect Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  request DetectiveRequest            @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User                        @relation("UserDetectiveSuggestions", fields: [userId], references: [id], onDelete: Cascade)
+  upvotes DetectiveSuggestionUpvote[]
+
+  @@index([requestId, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("detective_suggestions")
+}
+
+model DetectiveSuggestionUpvote {
+  suggestionId String
+  userId       String
+  createdAt    DateTime @default(now())
+
+  suggestion DetectiveSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user       User                @relation("UserDetectiveUpvotes", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([suggestionId, userId])
+  @@index([userId])
+  @@map("detective_suggestion_upvotes")
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  userId     String
+  type       String   @default("system")
+  title      String
+  message    String
+  targetType String?
+  targetId   String?
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  user      User     @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
 }

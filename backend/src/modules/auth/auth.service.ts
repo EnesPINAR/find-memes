@@ -47,7 +47,7 @@ export class AuthService {
         email: normalizedEmail,
         username: normalizedUsername,
         passwordHash,
-        displayName: dto.displayName.trim(),
+        fullName: dto.fullName.trim(),
         bio: dto.bio ?? 'Her duruma uygun bir meme mutlaka vardır 🎯',
         avatarEmoji: dto.avatarEmoji ?? '🐹',
         avatarBg: dto.avatarBg ?? '#FFE600',
@@ -56,7 +56,7 @@ export class AuthService {
         id: true,
         email: true,
         username: true,
-        displayName: true,
+        fullName: true,
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
@@ -84,7 +84,7 @@ export class AuthService {
       },
     });
 
-    if (!user) {
+    if (!user || !user.isActive) {
       throw new UnauthorizedException('Kullanıcı adı veya şifre hatalı');
     }
 
@@ -123,7 +123,7 @@ export class AuthService {
       where: { id: payload.sub },
     });
 
-    if (!user || !user.refreshTokenHash) {
+    if (!user || !user.isActive || !user.refreshTokenHash) {
       throw new UnauthorizedException('Erişim reddedildi. Lütfen tekrar giriş yapın');
     }
 

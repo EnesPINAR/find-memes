@@ -146,7 +146,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   // Register form states
   const [regEmail, setRegEmail] = useState('');
   const [regUsername, setRegUsername] = useState('');
-  const [regDisplayName, setRegDisplayName] = useState('');
+  const [regFullName, setRegFullName] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [selectedEmoji, setSelectedEmoji] = useState('🐹');
   const [selectedBg, setSelectedBg] = useState(CARTOON_COLORS.yellow);
@@ -174,7 +174,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   };
 
   const handleRegister = async () => {
-    if (!regEmail.trim() || !regUsername.trim() || !regDisplayName.trim() || !regPassword.trim()) {
+    if (!regEmail.trim() || !regUsername.trim() || !regFullName.trim() || !regPassword.trim()) {
       setErrorMessage('Lütfen tüm zorunlu alanları doldurun.');
       return;
     }
@@ -191,7 +191,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
       const res = await authApi.register({
         email: regEmail,
         username: regUsername,
-        displayName: regDisplayName,
+        fullName: regFullName,
         password: regPassword,
         avatarEmoji: selectedEmoji,
         avatarBg: selectedBg,
@@ -406,6 +406,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                 </View>
               </View>
 
+              <Text style={[styles.fieldLabel, { marginTop: 12 }]}>İsim Soyisim</Text>
+              <View style={styles.inputBoxWrapper}>
+                <View style={styles.inputShadow} pointerEvents="none" />
+                <View style={styles.inputSurface}>
+                  <CartoonCornerGloss size="sm" top={2.5} left={4} />
+                  <Sparkles size={18} color="#000000" strokeWidth={2.6} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.fieldInput}
+                    placeholder="Enes Pınar"
+                    placeholderTextColor="#777777"
+                    value={regFullName}
+                    onChangeText={setRegFullName}
+                    autoCapitalize="words"
+                  />
+                </View>
+              </View>
+
               <Text style={[styles.fieldLabel, { marginTop: 12 }]}>Kullanıcı Adı</Text>
               <View style={styles.inputBoxWrapper}>
                 <View style={styles.inputShadow} pointerEvents="none" />
@@ -419,22 +436,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     value={regUsername}
                     onChangeText={(val) => setRegUsername(val.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                     autoCapitalize="none"
-                  />
-                </View>
-              </View>
-
-              <Text style={[styles.fieldLabel, { marginTop: 12 }]}>Görünen İsim</Text>
-              <View style={styles.inputBoxWrapper}>
-                <View style={styles.inputShadow} pointerEvents="none" />
-                <View style={styles.inputSurface}>
-                  <CartoonCornerGloss size="sm" top={2.5} left={4} />
-                  <Sparkles size={18} color="#000000" strokeWidth={2.6} style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.fieldInput}
-                    placeholder="Enes Pınar"
-                    placeholderTextColor="#777777"
-                    value={regDisplayName}
-                    onChangeText={setRegDisplayName}
                   />
                 </View>
               </View>

@@ -90,7 +90,7 @@ export class MemesService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
               avatarEmoji: true,
               avatarBg: true,
             },
@@ -165,7 +165,7 @@ export class MemesService {
             select: {
               id: true,
               username: true,
-              displayName: true,
+              fullName: true,
               avatarEmoji: true,
               avatarBg: true,
             },
@@ -216,7 +216,7 @@ export class MemesService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
             avatarEmoji: true,
             avatarBg: true,
           },
@@ -242,7 +242,7 @@ export class MemesService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
             avatarEmoji: true,
             avatarBg: true,
           },
@@ -380,7 +380,7 @@ export class MemesService {
       tags,
       uploaderId: meme.uploaderId,
       uploaderNickname: meme.uploader?.username || 'anonim',
-      uploaderDisplayName: meme.uploader?.displayName || 'Anonim',
+      uploaderFullName: meme.uploader?.fullName || 'Anonim',
       uploaderAvatar: meme.uploader?.avatarEmoji || '🐹',
       uploaderBg: meme.uploader?.avatarBg || '#FFE600',
       rating: Number(meme.rating?.toFixed(1) || 0),

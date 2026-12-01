@@ -2,10 +2,10 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class UpdateProfileDto {
-  @ApiPropertyOptional({ example: 'Enes Pınar', description: 'Görünen isim' })
+  @ApiPropertyOptional({ example: 'Enes Pınar', description: 'İsim soyisim' })
   @IsOptional()
   @IsString()
-  displayName?: string;
+  fullName?: string;
 
   @ApiPropertyOptional({
     example: 'Her duruma uygun bir meme mutlaka vardır 🎯',

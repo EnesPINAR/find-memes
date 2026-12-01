@@ -40,17 +40,19 @@ export class RatingsService {
             userId,
             memeId,
             score: dto.score,
+            isActive: true,
           },
           update: {
             score: dto.score,
+            isActive: true,
           },
         });
         userScore = rating.score;
       }
 
-      // 2. Aggregate all ratings for this meme
+      // 2. Aggregate all active ratings for this meme
       const aggregation = await tx.rating.aggregate({
-        where: { memeId },
+        where: { memeId, isActive: true },
         _avg: { score: true },
         _count: { score: true },
       });
@@ -95,7 +97,7 @@ export class RatingsService {
 
     return {
       memeId,
-      score: rating ? rating.score : null,
+      score: rating && rating.isActive ? rating.score : null,
     };
   }
 }

@@ -51,6 +51,7 @@ interface AddMemeScreenProps {
   onAddMeme: (meme: MemeItem) => void;
   onTabPress: (tab: TabType) => void;
   defaultTag?: string;
+  initialMediaUrl?: string;
   currentUserNickname?: string;
 }
 
@@ -77,6 +78,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   onAddMeme,
   onTabPress,
   defaultTag = '',
+  initialMediaUrl = '',
   currentUserNickname = 'enes',
 }) => {
   const insets = useSafeAreaInsets();
@@ -84,9 +86,11 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   const topInset =
     Platform.OS === 'web' && windowWidth > 500 ? 48 : Math.max(insets.top, 20);
 
-  const [mediaMode, setMediaMode] = useState<MediaSourceMode>('device');
+  const [mediaMode, setMediaMode] = useState<MediaSourceMode>(
+    initialMediaUrl ? 'url' : 'device'
+  );
   const [selectedMedia, setSelectedMedia] = useState<SelectedMedia | null>(null);
-  const [mediaUrl, setMediaUrl] = useState('');
+  const [mediaUrl, setMediaUrl] = useState(initialMediaUrl || '');
   const [urlMediaType, setUrlMediaType] = useState<'image' | 'video'>('image');
 
   const [title, setTitle] = useState('');
@@ -95,6 +99,17 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     const cleanDefault = defaultTag.replace(/^#+/, '').trim();
     return cleanDefault ? [cleanDefault] : [];
   });
+
+  useEffect(() => {
+    if (initialMediaUrl) {
+      setMediaMode('url');
+      setMediaUrl(initialMediaUrl);
+      setSelectedMedia(null);
+      setTitle('');
+      setAddedTags([]);
+      setTagInput('');
+    }
+  }, [initialMediaUrl]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadingDots, setLoadingDots] = useState('.');
@@ -432,10 +447,12 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
         formData.append('tags', finalTags.join(','));
         res = await memesApi.upload(formData);
       } else if (effectiveMedia.uri) {
+        const uploadsMatch = effectiveMedia.uri.match(/(\/uploads\/.+)$/);
+        const submitUrl = uploadsMatch ? uploadsMatch[1] : effectiveMedia.uri;
         res = await memesApi.upload({
           title: cleanTitle,
           tags: finalTags.join(','),
-          mediaUrl: effectiveMedia.uri,
+          mediaUrl: submitUrl,
           mediaType: effectiveMedia.mediaType === 'video' ? 'VIDEO' : 'IMAGE',
         });
       }

@@ -523,7 +523,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
         {/* Row under Card: 5 Cartoon Stars on Left + Save & Paylaş Button on Right */}
         <View style={styles.cardFooter}>
           <StarRating
-            initialRating={currentBest.rating}
+            initialRating={(currentBest as any).userRating ?? 0}
             onRate={(score) => {
               memesApi.rateMeme(currentBest.id, score).catch((err) => console.warn('Search rate error:', err));
             }}

@@ -2,8 +2,8 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 
-// Aktif tünel URL'i (Expo --tunnel ile bağlanan cihazlar için)
-export const TUNNEL_URL = 'https://utah-required-neo-cornell.trycloudflare.com';
+// Aktif tünel URL'i (npm run tunnel ile otomatik .env.local üzerinden enjekte edilir)
+export const TUNNEL_URL = (process.env.EXPO_PUBLIC_TUNNEL_URL || '').trim();
 export const LOCAL_SERVER_IP = '192.168.1.104';
 
 // Metro/Expo'dan dinamik olarak geliştirici bilgisayarının IP adresini al
@@ -109,6 +109,8 @@ const TOKEN_KEY = 'memeini_auth_token';
 const REFRESH_TOKEN_KEY = 'memeini_refresh_token';
 
 let memoryToken: string | null = null;
+let memoryRefreshToken: string | null = null;
+let refreshPromise: Promise<string | null> | null = null;
 
 // ==================== TOKEN STORAGE ====================
 
@@ -126,8 +128,24 @@ export async function getStoredToken(): Promise<string | null> {
   return memoryToken;
 }
 
+export async function getStoredRefreshToken(): Promise<string | null> {
+  if (memoryRefreshToken) return memoryRefreshToken;
+  try {
+    if (Platform.OS === 'web') {
+      memoryRefreshToken =
+        typeof localStorage !== 'undefined' ? localStorage.getItem(REFRESH_TOKEN_KEY) : null;
+    } else {
+      memoryRefreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+    }
+  } catch {
+    memoryRefreshToken = null;
+  }
+  return memoryRefreshToken;
+}
+
 export async function saveTokens(accessToken: string, refreshToken?: string): Promise<void> {
   memoryToken = accessToken;
+  if (refreshToken) memoryRefreshToken = refreshToken;
   try {
     if (Platform.OS === 'web') {
       if (typeof localStorage !== 'undefined') {
@@ -147,6 +165,7 @@ export async function saveTokens(accessToken: string, refreshToken?: string): Pr
 
 export async function clearTokens(): Promise<void> {
   memoryToken = null;
+  memoryRefreshToken = null;
   try {
     if (Platform.OS === 'web') {
       if (typeof localStorage !== 'undefined') {
@@ -162,13 +181,61 @@ export async function clearTokens(): Promise<void> {
   }
 }
 
+async function tryRefreshAccessToken(preferredBaseUrl?: string): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      const refreshToken = await getStoredRefreshToken();
+      if (!refreshToken) return null;
+
+      const baseUrls = preferredBaseUrl
+        ? [preferredBaseUrl, ...getBaseUrlCandidates().filter((u) => u !== preferredBaseUrl)]
+        : getBaseUrlCandidates();
+
+      for (const baseUrl of baseUrls) {
+        try {
+          const res = await fetch(`${baseUrl}/api/auth/refresh`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'bypass-tunnel-reminder': 'true',
+            },
+            body: JSON.stringify({ refreshToken }),
+          });
+          if (!res.ok) continue;
+
+          const json = await res.json();
+          const payload = json?.data ?? json;
+          if (payload?.accessToken) {
+            await saveTokens(payload.accessToken, payload.refreshToken);
+            activeWorkingBaseUrl = baseUrl;
+            return payload.accessToken as string;
+          }
+        } catch {
+          // Try next baseUrl
+        }
+      }
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
 // ==================== HTTP CLIENT ====================
 
 interface RequestOptions extends RequestInit {
   requiresAuth?: boolean;
 }
 
-async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+async function request<T>(
+  endpoint: string,
+  options: RequestOptions = {},
+  isRetry = false
+): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
     'bypass-tunnel-reminder': 'true',
@@ -234,6 +301,13 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
     }
     const detail = lastNetworkError?.message ? ` - ${lastNetworkError.message}` : '';
     throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). Aynı Wi-Fi'da olduğunuzdan ve backend'in açık olduğundan emin olun.`);
+  }
+
+  if (response.status === 401 && !isRetry && !endpointPath.startsWith('/api/auth/')) {
+    const refreshedToken = await tryRefreshAccessToken(activeWorkingBaseUrl || candidates[0]);
+    if (refreshedToken) {
+      return request<T>(endpoint, options, true);
+    }
   }
 
   const text = await response.text();
@@ -349,7 +423,7 @@ export interface UserProfile {
   id: string;
   email: string;
   username: string;
-  displayName: string;
+  fullName: string;
   bio?: string;
   avatarEmoji?: string;
   avatarBg?: string;
@@ -388,7 +462,7 @@ export const authApi = {
     email: string;
     username: string;
     password: string;
-    displayName: string;
+    fullName: string;
     avatarEmoji?: string;
     avatarBg?: string;
   }): Promise<AuthResponse> {
@@ -398,7 +472,7 @@ export const authApi = {
         email: data.email.trim(),
         username: data.username.toLowerCase().trim(),
         password: data.password,
-        displayName: data.displayName.trim(),
+        fullName: data.fullName.trim(),
         avatarEmoji: data.avatarEmoji || '🐹',
         avatarBg: data.avatarBg || '#FFE600',
       }),
@@ -510,7 +584,7 @@ export const usersApi = {
   },
 
   async updateProfile(data: {
-    displayName?: string;
+    fullName?: string;
     bio?: string;
     avatarEmoji?: string;
     avatarBg?: string;
@@ -529,6 +603,15 @@ export const usersApi = {
     });
   },
 
+  async deleteAccount(password: string): Promise<{ message: string }> {
+    const res = await request<{ message: string }>('/api/users/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+    await clearTokens();
+    return res;
+  },
+
   async getUploadedMemes(): Promise<any[]> {
     return request<any[]>('/api/users/me/uploaded');
   },
@@ -539,6 +622,40 @@ export const usersApi = {
 
   async getSavedMemes(): Promise<any[]> {
     return request<any[]>('/api/users/me/saved');
+  },
+
+  async getNotifications(): Promise<
+    {
+      id: string;
+      type: 'tag_approved' | 'meme_approved' | 'rating' | 'delete_request' | 'system';
+      title: string;
+      message: string;
+      targetType?: string;
+      targetId?: string;
+      time: string;
+      isRead: boolean;
+    }[]
+  > {
+    return request('/api/users/me/notifications');
+  },
+
+  async setNotificationRead(id: string, isRead: boolean): Promise<{ id: string; isRead: boolean }> {
+    return request(`/api/users/me/notifications/${id}/read`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isRead }),
+    });
+  },
+
+  async markAllNotificationsRead(): Promise<{ success: boolean }> {
+    return request('/api/users/me/notifications/read-all', { method: 'POST' });
+  },
+
+  async deleteNotification(id: string): Promise<{ id: string }> {
+    return request(`/api/users/me/notifications/${id}`, { method: 'DELETE' });
+  },
+
+  async clearNotifications(): Promise<{ success: boolean }> {
+    return request('/api/users/me/notifications', { method: 'DELETE' });
   },
 };
 
@@ -592,7 +709,7 @@ export interface AdminDeleteRequest {
   user: {
     id: string;
     username: string;
-    displayName: string;
+    fullName: string;
   };
 }
 
@@ -612,7 +729,7 @@ export interface AdminSuggestedTag {
   user: {
     id: string;
     username: string;
-    displayName: string;
+    fullName: string;
   };
 }
 
@@ -634,7 +751,7 @@ export interface AdminReport {
   reporter: {
     id: string;
     username: string;
-    displayName: string;
+    fullName: string;
   };
 }
 
@@ -650,7 +767,7 @@ export interface AdminHistory {
     uploader: {
       id: string;
       username: string;
-      displayName: string;
+      fullName: string;
     };
     approvedAt: string;
     tags: string[];
@@ -743,6 +860,77 @@ export const adminApi = {
 
   async getHistory(): Promise<AdminHistory> {
     return request<AdminHistory>('/api/admin/history');
+  },
+};
+
+// ==================== DETECTIVE API ====================
+
+export const detectiveApi = {
+  async uploadSuggestionImage(fileUri: string): Promise<{ url: string; thumbnailUrl?: string | null }> {
+    const formData = new FormData();
+    if (Platform.OS === 'web') {
+      const blobRes = await fetch(fileUri);
+      const blob = await blobRes.blob();
+      formData.append('file', blob, 'suggestion.jpg');
+    } else {
+      formData.append('file', {
+        uri: fileUri,
+        name: 'suggestion.jpg',
+        type: 'image/jpeg',
+      } as any);
+    }
+    return uploadFormData<{ url: string; thumbnailUrl?: string | null }>(
+      '/api/detective/upload',
+      formData,
+    );
+  },
+
+  async getRequests(): Promise<any[]> {
+    return request<any[]>('/api/detective/requests');
+  },
+
+  async createRequest(data: {
+    title: string;
+    description: string;
+    tags: string[];
+  }): Promise<any> {
+    return request<any>('/api/detective/requests', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async addSuggestion(
+    requestId: string,
+    data: { memeUrl: string; memeTitle?: string; comment?: string },
+  ): Promise<any> {
+    return request<any>(`/api/detective/requests/${requestId}/suggestions`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async markAsCorrect(requestId: string, suggestionId: string): Promise<any> {
+    return request<any>(
+      `/api/detective/requests/${requestId}/suggestions/${suggestionId}/mark-correct`,
+      { method: 'POST' },
+    );
+  },
+
+  async unmarkCorrect(requestId: string): Promise<any> {
+    return request<any>(`/api/detective/requests/${requestId}/unmark-correct`, {
+      method: 'POST',
+    });
+  },
+
+  async toggleUpvote(
+    requestId: string,
+    suggestionId: string,
+  ): Promise<{ upvotes: number; hasUpvoted: boolean }> {
+    return request<{ upvotes: number; hasUpvoted: boolean }>(
+      `/api/detective/requests/${requestId}/suggestions/${suggestionId}/upvote`,
+      { method: 'POST' },
+    );
   },
 };
 

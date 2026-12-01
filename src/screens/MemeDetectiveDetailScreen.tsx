@@ -16,9 +16,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { Image as ExpoImage } from 'expo-image';
 import {
   ArrowLeft,
   Search,
+  Plus,
   X,
   Check,
   CheckCircle2,
@@ -29,7 +31,9 @@ import {
   Image as ImageIcon,
   Send,
   Link2,
+  Maximize2,
 } from 'lucide-react-native';
+import { ImageLightboxModal } from '../components/ImageLightboxModal';
 import {
   CartoonButton,
   CartoonCornerGloss,
@@ -38,8 +42,7 @@ import {
 } from '../components/cartoon/CartoonUI';
 import { memeRequestsService } from '../services/memeRequestsService';
 import { MemeRequestItem, MemeSuggestion } from '../types/memeRequest';
-import { UserProfile, memesApi } from '../services/api';
-import { MOCK_MEMES } from '../data/mockMemes';
+import { UserProfile, memesApi, resolveMediaUrl } from '../services/api';
 
 const SYSTEM_MEME_TAGS = ['Tümü', 'hamster', 'yazılımcı', 'kedi', 'doge', 'sınav', 'pazartesi', 'cuma', 'ofis', 'komik'];
 
@@ -49,6 +52,7 @@ interface MemeDetectiveDetailScreenProps {
   isAdmin?: boolean;
   onBack: () => void;
   onRequestUpdated?: (updated: MemeRequestItem) => void;
+  onAddAsMeme?: (mediaUrl: string) => void;
 }
 
 export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps> = ({
@@ -57,6 +61,7 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
   isAdmin = false,
   onBack,
   onRequestUpdated,
+  onAddAsMeme,
 }) => {
   const insets = useSafeAreaInsets();
   const [selectedRequest, setSelectedRequest] = useState<MemeRequestItem>(initialRequest);
@@ -71,44 +76,34 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
   const [memeSearchModalVisible, setMemeSearchModalVisible] = useState(false);
   const [pickerSearchQuery, setPickerSearchQuery] = useState('');
   const [pickerSelectedTag, setPickerSelectedTag] = useState('Tümü');
-  const [systemMemes, setSystemMemes] = useState<any[]>(MOCK_MEMES);
+  const [systemMemes, setSystemMemes] = useState<any[]>([]);
   const [isLoadingSystemMemes, setIsLoadingSystemMemes] = useState(false);
 
   // Link Input Modal State
   const [linkModalVisible, setLinkModalVisible] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState('');
   const [linkTitleInput, setLinkTitleInput] = useState('');
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string } | null>(null);
 
-  // Load system memes from backend or fallback mock memes
+  // Load system memes from backend
   const loadSystemMemes = useCallback(async () => {
     setIsLoadingSystemMemes(true);
     try {
-      const res = await memesApi.getExplore();
+      const res = await memesApi.getExplore(undefined, 1, 50, 'latest');
       const apiList = Array.isArray(res) ? res : (res as any)?.data || [];
-      if (apiList.length > 0) {
-        const mapped = apiList.map((m: any) => ({
-          id: m.id,
-          title: m.title,
-          imageUrl: m.mediaUrl || m.imageUrl,
-          tags: Array.isArray(m.tags)
-            ? m.tags.map((t: any) => (typeof t === 'string' ? t : t.tag?.name || t.name))
-            : [],
-          uploaderNickname: m.uploader?.username || 'kullanıcı',
-          rating: m.rating || 4.5,
-        }));
-        const combined = [...mapped, ...MOCK_MEMES];
-        const seen = new Set();
-        const unique = combined.filter((m) => {
-          if (seen.has(m.id)) return false;
-          seen.add(m.id);
-          return true;
-        });
-        setSystemMemes(unique);
-      } else {
-        setSystemMemes(MOCK_MEMES);
-      }
+      const mapped = apiList.map((m: any) => ({
+        id: m.id,
+        title: m.title,
+        imageUrl: resolveMediaUrl(m.mediaUrl || m.imageUrl),
+        tags: Array.isArray(m.tags)
+          ? m.tags.map((t: any) => (typeof t === 'string' ? t : t.tag?.name || t.name))
+          : [],
+        uploaderNickname: m.uploader?.username || m.uploaderNickname || 'kullanıcı',
+        rating: m.rating || 0,
+      }));
+      setSystemMemes(mapped);
     } catch {
-      setSystemMemes(MOCK_MEMES);
+      setSystemMemes([]);
     } finally {
       setIsLoadingSystemMemes(false);
     }
@@ -252,7 +247,7 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
     try {
       await memeRequestsService.addSuggestion(selectedRequest.id, {
         userId: currentUser?.id || 'guest-user',
-        userName: currentUser?.displayName || currentUser?.username || 'Meme Dedektifi',
+        userName: currentUser?.fullName || currentUser?.username || 'Meme Dedektifi',
         userAvatar: currentUser?.avatarEmoji || '💡',
         memeUrl: newSugMemeUrl.trim(),
         memeTitle: newSugMemeTitle.trim() || undefined,
@@ -357,7 +352,7 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
 
               {selectedRequest.status === 'SOLVED' ? (
                 <View style={styles.statusBadgeSolved}>
-                  <Check size={12} color="#FFFFFF" strokeWidth={3.5} />
+                  <Check size={12} color="#000000" strokeWidth={3.5} />
                   <Text style={styles.statusBadgeTextSolved}>ÇÖZÜLDÜ</Text>
                 </View>
               ) : (
@@ -402,13 +397,25 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
                 )}
               </View>
 
-              <View style={styles.pinnedImageWrapper}>
-                <Image
+              <Pressable
+                style={styles.pinnedImageWrapper}
+                onPress={() =>
+                  setLightboxImage({
+                    url: pinnedSuggestion.memeUrl,
+                    title: pinnedSuggestion.memeTitle || 'Aranan Doğru Meme',
+                  })
+                }
+              >
+                <ExpoImage
                   source={{ uri: pinnedSuggestion.memeUrl }}
                   style={styles.pinnedMemeImage}
-                  resizeMode="contain"
+                  contentFit="contain"
+                  cachePolicy="memory-disk"
                 />
-              </View>
+                <View style={styles.expandHintIcon} pointerEvents="none">
+                  <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                </View>
+              </Pressable>
 
               <View style={styles.pinnedInfoRow}>
                 <View style={{ flex: 1 }}>
@@ -446,6 +453,19 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
                   <Text style={styles.upvoteBtnText}>{pinnedSuggestion.upvotes}</Text>
                 </Pressable>
               </View>
+
+              {!isAdmin && onAddAsMeme && pinnedSuggestion.memeUrl ? (
+                <CartoonButton
+                  label="Meme Olarak Ekle"
+                  onPress={() => onAddAsMeme(pinnedSuggestion.memeUrl)}
+                  bgColor={CARTOON_COLORS.yellow}
+                  icon={<Plus size={16} color="#000000" strokeWidth={3} />}
+                  borderRadius={14}
+                  shadowSize={2.5}
+                  style={styles.addAsMemeBtn}
+                  faceStyle={styles.addAsMemeBtnFace}
+                />
+              ) : null}
             </View>
           </View>
         )}
@@ -516,13 +536,25 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
                 </View>
 
                 {sug.memeUrl ? (
-                  <View style={styles.sugImageWrapper}>
-                    <Image
+                  <Pressable
+                    style={styles.sugImageWrapper}
+                    onPress={() =>
+                      setLightboxImage({
+                        url: sug.memeUrl,
+                        title: sug.memeTitle || 'Önerilen Meme',
+                      })
+                    }
+                  >
+                    <ExpoImage
                       source={{ uri: sug.memeUrl }}
                       style={styles.sugMemeImage}
-                      resizeMode="cover"
+                      contentFit="contain"
+                      cachePolicy="memory-disk"
                     />
-                  </View>
+                    <View style={styles.expandHintIcon} pointerEvents="none">
+                      <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                    </View>
+                  </Pressable>
                 ) : null}
 
                 {sug.memeTitle && (
@@ -801,6 +833,11 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
           )}
         </View>
       </Modal>
+
+      <ImageLightboxModal
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+      />
     </KeyboardAvoidingView>
   );
 };
@@ -928,7 +965,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#16A34A',
+    backgroundColor: CARTOON_COLORS.green,
     borderWidth: 2,
     borderColor: '#000000',
     borderRadius: 12,
@@ -938,7 +975,7 @@ const styles = StyleSheet.create({
   statusBadgeTextSolved: {
     ...CARTOON_FONTS.extraBold,
     fontSize: 11,
-    color: '#FFFFFF',
+    color: '#000000',
   },
   statusBadgeOpen: {
     backgroundColor: '#FEF08A',
@@ -999,7 +1036,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
   },
   pinnedCardInner: {
-    backgroundColor: '#FEF08A',
+    backgroundColor: CARTOON_COLORS.pastelGreen,
     borderWidth: 3,
     borderColor: '#000000',
     borderRadius: 24,
@@ -1079,6 +1116,14 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     borderTopWidth: 2,
     borderTopColor: 'rgba(0, 0, 0, 0.1)',
+  },
+  addAsMemeBtn: {
+    width: '100%',
+    marginTop: 12,
+  },
+  addAsMemeBtnFace: {
+    width: '100%',
+    paddingVertical: 10,
   },
   suggesterMiniRow: {
     flexDirection: 'row',
@@ -1206,13 +1251,25 @@ const styles = StyleSheet.create({
   },
   sugImageWrapper: {
     width: '100%',
-    height: 180,
-    backgroundColor: '#F1F5F9',
+    height: 195,
+    backgroundColor: '#0F172A',
     borderRadius: 12,
     borderWidth: 2,
     borderColor: '#000000',
     overflow: 'hidden',
     marginBottom: 8,
+    position: 'relative',
+  },
+  expandHintIcon: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sugMemeImage: {
     width: '100%',

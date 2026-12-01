@@ -3,13 +3,15 @@ import {
   NotFoundException,
   BadRequestException,
   UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { MemesService } from '../memes/memes.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
-import { MemeStatus } from '@prisma/client';
+import { DeleteAccountDto } from './dto/delete-account.dto';
+import { MemeStatus, ReportStatus, RequestStatus, Role } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
@@ -25,7 +27,7 @@ export class UsersService {
         id: true,
         email: true,
         username: true,
-        displayName: true,
+        fullName: true,
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
@@ -60,7 +62,7 @@ export class UsersService {
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
-        displayName: dto.displayName?.trim(),
+        fullName: dto.fullName?.trim(),
         bio: dto.bio?.trim(),
         avatarEmoji: dto.avatarEmoji,
         avatarBg: dto.avatarBg,
@@ -70,7 +72,7 @@ export class UsersService {
         id: true,
         email: true,
         username: true,
-        displayName: true,
+        fullName: true,
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
@@ -118,7 +120,7 @@ export class UsersService {
           select: {
             id: true,
             username: true,
-            displayName: true,
+            fullName: true,
             avatarEmoji: true,
             avatarBg: true,
           },
@@ -141,6 +143,7 @@ export class UsersService {
     const ratings = await this.prisma.rating.findMany({
       where: {
         userId,
+        isActive: true,
         meme: { status: MemeStatus.ACTIVE },
       },
       orderBy: { updatedAt: 'desc' },
@@ -152,7 +155,7 @@ export class UsersService {
               select: {
                 id: true,
                 username: true,
-                displayName: true,
+                fullName: true,
                 avatarEmoji: true,
                 avatarBg: true,
               },
@@ -188,7 +191,7 @@ export class UsersService {
               select: {
                 id: true,
                 username: true,
-                displayName: true,
+                fullName: true,
                 avatarEmoji: true,
                 avatarBg: true,
               },
@@ -216,10 +219,11 @@ export class UsersService {
       select: {
         id: true,
         username: true,
-        displayName: true,
+        fullName: true,
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
+        isActive: true,
         createdAt: true,
         _count: {
           select: {
@@ -229,7 +233,7 @@ export class UsersService {
       },
     });
 
-    if (!user) {
+    if (!user || !user.isActive) {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
 
@@ -239,5 +243,163 @@ export class UsersService {
         uploadedCount: user._count.memes,
       },
     };
+  }
+
+  async deleteAccount(userId: string, dto: DeleteAccountDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user || !user.isActive) {
+      throw new NotFoundException('Kullanıcı bulunamadı');
+    }
+
+    if (user.role === Role.ADMIN) {
+      throw new ForbiddenException('Yönetici hesapları silinemez');
+    }
+
+    const passwordMatch = await bcrypt.compare(dto.password, user.passwordHash);
+    if (!passwordMatch) {
+      throw new BadRequestException('Mevcut şifre hatalı');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const suffix = `${Date.now()}_${user.id.slice(0, 8)}`;
+
+      // 1. Kullanıcıyı pasife al, oturum tokenını sil ve email/username'i serbest bırak
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isActive: false,
+          deletedAt: new Date(),
+          refreshTokenHash: null,
+          email: `deleted_${suffix}@deleted.local`,
+          username: `deleted_${suffix}`,
+        },
+      });
+
+      // 2. Kullanıcının yüklediği tüm gönderileri (Meme) pasife al
+      await tx.meme.updateMany({
+        where: { uploaderId: userId, status: { not: MemeStatus.DELETED } },
+        data: { status: MemeStatus.DELETED },
+      });
+
+      // 3. Kullanıcının verdiği tüm yıldızları pasife al ve etkilenen memelerin puanını güncelle
+      const affectedRatings = await tx.rating.findMany({
+        where: { userId, isActive: true },
+        select: { memeId: true },
+      });
+
+      if (affectedRatings.length > 0) {
+        await tx.rating.updateMany({
+          where: { userId, isActive: true },
+          data: { isActive: false },
+        });
+
+        const uniqueMemeIds = Array.from(new Set(affectedRatings.map((r) => r.memeId)));
+        for (const memeId of uniqueMemeIds) {
+          const aggregation = await tx.rating.aggregate({
+            where: { memeId, isActive: true },
+            _avg: { score: true },
+            _count: { score: true },
+          });
+
+          const avgScore = aggregation._avg.score
+            ? parseFloat(aggregation._avg.score.toFixed(1))
+            : 0;
+          const count = aggregation._count.score || 0;
+
+          await tx.meme.update({
+            where: { id: memeId },
+            data: {
+              rating: avgScore,
+              ratingCount: count,
+            },
+          });
+        }
+      }
+
+      // 4. Bekleyen diğer tüm aktiviteleri (şikayet, silme talebi, etiket önerisi) geçersiz kıl
+      await tx.report.updateMany({
+        where: { reporterId: userId, status: ReportStatus.PENDING },
+        data: { status: ReportStatus.DISMISSED },
+      });
+
+      await tx.memeDeleteRequest.updateMany({
+        where: { userId, status: RequestStatus.PENDING },
+        data: { status: RequestStatus.REJECTED },
+      });
+
+      await tx.suggestedTag.updateMany({
+        where: { userId, status: RequestStatus.PENDING },
+        data: { status: RequestStatus.REJECTED },
+      });
+    });
+
+    return {
+      message: 'Hesabınız pasife alındı ve tüm aktiviteleriniz geçersiz kılındı.',
+    };
+  }
+
+  private formatRelativeTimeTr(date: Date): string {
+    const diffMs = Math.max(0, Date.now() - date.getTime());
+    const diffSec = Math.floor(diffMs / 1000);
+    if (diffSec < 60) return 'Az önce';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} dk önce`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `${diffHours} saat önce`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays < 30) return `${diffDays} gün önce`;
+    return date.toLocaleDateString('tr-TR');
+  }
+
+  async getNotifications(userId: string) {
+    const rows = await this.prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+
+    return rows.map((n) => ({
+      id: n.id,
+      type: n.type,
+      title: n.title,
+      message: n.message,
+      targetType: n.targetType ?? undefined,
+      targetId: n.targetId ?? undefined,
+      time: this.formatRelativeTimeTr(n.createdAt),
+      isRead: n.isRead,
+    }));
+  }
+
+  async setNotificationRead(userId: string, id: string, isRead: boolean) {
+    await this.prisma.notification.updateMany({
+      where: { id, userId },
+      data: { isRead },
+    });
+    return { id, isRead };
+  }
+
+  async markAllNotificationsRead(userId: string) {
+    await this.prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return { success: true };
+  }
+
+  async deleteNotification(userId: string, id: string) {
+    await this.prisma.notification.deleteMany({
+      where: { id, userId },
+    });
+    return { id };
+  }
+
+  async clearNotifications(userId: string) {
+    await this.prisma.notification.deleteMany({
+      where: { userId },
+    });
+    return { success: true };
   }
 }

@@ -35,7 +35,6 @@ import {
   Bookmark,
   Play,
 } from 'lucide-react-native';
-import { ColorfulTitle } from '../components/ColorfulTitle';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
 import { StarRating } from '../components/StarRating';
 import {
@@ -62,52 +61,6 @@ interface ExploreScreenProps {
   isAdmin?: boolean;
 }
 
-interface SituationCategory {
-  id: string;
-  label: string;
-  color: string;
-  keywords: string[];
-}
-
-const SITUATION_CATEGORIES: SituationCategory[] = [
-  {
-    id: 'all',
-    label: 'Tümü',
-    color: CARTOON_COLORS.yellow,
-    keywords: [],
-  },
-  {
-    id: 'reaction',
-    label: 'Anlık Tepki',
-    color: CARTOON_COLORS.pastelPink,
-    keywords: ['şaşkın', 'komik', 'wow', 'unicorn', 'tatlı'],
-  },
-  {
-    id: 'dev_office',
-    label: 'Yazılımcı & Ofis',
-    color: CARTOON_COLORS.pastelBlue,
-    keywords: ['yazılımcı', 'kod', 'bug', 'developer', 'cuma', 'prod', 'ofis', 'kahve', 'iş'],
-  },
-  {
-    id: 'student',
-    label: 'Sınav & Okul',
-    color: CARTOON_COLORS.pastelPurple,
-    keywords: ['sınav', 'matematik', 'üniversite', 'öğrenci', 'vize', 'final', 'ders', 'okul'],
-  },
-  {
-    id: 'animals',
-    label: 'Hayvanlar',
-    color: CARTOON_COLORS.pastelGreen,
-    keywords: ['hamster', 'kedi', 'doge', 'shiba', 'köpek'],
-  },
-  {
-    id: 'daily',
-    label: 'Pazartesi & Diyet',
-    color: CARTOON_COLORS.pastelYellow,
-    keywords: ['pazartesi', 'alarm', 'uyku', 'sabah', 'diyet', 'yemek', 'baklava', 'kahve', 'enerji', 'gece'],
-  },
-];
-
 // Fallback deterministic varied ratios if an item has no aspectRatio yet
 const FALLBACK_RATIOS = [0.68, 1.22, 0.95, 0.64, 0.78, 1.15, 0.66, 1.28];
 
@@ -124,7 +77,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onSearchTagOrQuery,
   onOpenAddMeme,
   onTabPress,
-  onOpenMemeDetective,
   savedMemeIds = [],
   onToggleSaveMeme,
   isAdmin = false,
@@ -134,9 +86,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const topInset =
     Platform.OS === 'web' && windowWidth > 500 ? 48 : Math.max(insets.top, 20);
 
-  const [searchBarOpen, setSearchBarOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   // Live memes loaded from backend API (Prisma / PostgreSQL)
@@ -150,8 +100,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     {}
   );
 
-  // Local 5-star rating map (only star rating system, no likes/scores)
+  // Local 5-star rating maps (meme average vs. current user's own rating)
   const [ratingsMap, setRatingsMap] = useState<Record<string, number>>({});
+  const [userRatingsMap, setUserRatingsMap] = useState<Record<string, number>>({});
 
   // Active meme for detail popup / fullscreen / report / tag suggest
   const [activeMeme, setActiveMeme] = useState<MemeItem | null>(null);
@@ -182,11 +133,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       }));
       setMemes(items);
       setLoadError(null);
-      const map: Record<string, number> = {};
+      const avgMap: Record<string, number> = {};
+      const userMap: Record<string, number> = {};
       for (const m of items) {
-        map[m.id] = (m as any).userRating ?? m.rating ?? 4.5;
+        avgMap[m.id] = typeof m.rating === 'number' ? m.rating : 0;
+        userMap[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
       }
-      setRatingsMap((prev) => ({ ...prev, ...map }));
+      setRatingsMap(avgMap);
+      setUserRatingsMap(userMap);
     } catch (err: any) {
       console.warn('Explore live memes error:', err);
       setLoadError(err?.message || 'Sunucuya bağlanılamadı.');
@@ -254,11 +208,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return [...selectedTags, ...remaining];
   }, [allDiscoveryTags, selectedTags]);
 
-  // Filtered memes according to category, multi-selected tags, and search input
+  // Filtered memes according to multi-selected tags and search input
   const filteredMemes = useMemo(() => {
-    const activeCategory = SITUATION_CATEGORIES.find(
-      (c) => c.id === selectedCategoryId
-    );
     const searchTerms = filterQuery
       .trim()
       .toLowerCase()
@@ -266,21 +217,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       .filter(Boolean);
 
     const baseFiltered = memes.filter((meme) => {
-      if (
-        activeCategory &&
-        activeCategory.id !== 'all' &&
-        activeCategory.keywords.length > 0
-      ) {
-        const matchesCat =
-          meme.tags.some((t) =>
-            activeCategory.keywords.includes(t.toLowerCase())
-          ) ||
-          activeCategory.keywords.some((kw) =>
-            meme.title.toLowerCase().includes(kw)
-          );
-        if (!matchesCat) return false;
-      }
-
       if (searchTerms.length > 0) {
         const matchesAllTerms = searchTerms.every(
           (term) =>
@@ -317,7 +253,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return resultList
       .sort((a, b) => b.matchCount - a.matchCount)
       .map((item) => item.meme);
-  }, [selectedCategoryId, selectedTags, filterQuery, memes]);
+  }, [selectedTags, filterQuery, memes]);
 
   // Calculate Pinterest-style 2-column staggered Masonry columns
   // Each column gets items based on shortest accumulated vertical height
@@ -352,24 +288,52 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }, [filteredMemes, measuredRatios]);
 
   const handleRateMeme = async (memeId: string, newRating: number) => {
-    const target = memes.find((m) => m.id === memeId);
-    const baseAvg = target ? target.rating : 4.5;
-    const updatedAvg =
-      newRating > 0
-        ? Number(((baseAvg * 4 + newRating) / 5).toFixed(1))
-        : baseAvg;
-
-    setRatingsMap((prev) => ({
+    const prevUserRating = userRatingsMap[memeId] ?? 0;
+    setUserRatingsMap((prev) => ({
       ...prev,
-      [memeId]: updatedAvg,
+      [memeId]: newRating,
     }));
-    if (target) {
-      target.rating = updatedAvg;
-    }
+
     try {
-      await memesApi.rateMeme(memeId, newRating);
-    } catch (err) {
+      const res = await memesApi.rateMeme(memeId, newRating);
+      if (res && typeof res.rating === 'number') {
+        setRatingsMap((prev) => ({
+          ...prev,
+          [memeId]: res.rating,
+        }));
+        setMemes((prev) =>
+          prev.map((m) =>
+            m.id === memeId
+              ? {
+                  ...m,
+                  rating: res.rating,
+                  ratingCount:
+                    typeof res.ratingCount === 'number' ? res.ratingCount : m.ratingCount,
+                }
+              : m
+          )
+        );
+        setActiveMeme((prev) =>
+          prev && prev.id === memeId
+            ? {
+                ...prev,
+                rating: res.rating,
+                ratingCount:
+                  typeof res.ratingCount === 'number' ? res.ratingCount : prev.ratingCount,
+              }
+            : prev
+        );
+      }
+    } catch (err: any) {
       console.warn('API rating error:', err);
+      setUserRatingsMap((prev) => ({
+        ...prev,
+        [memeId]: prevUserRating,
+      }));
+      Alert.alert(
+        'Puan Kaydedilemedi',
+        err?.message || 'Lütfen oturumunuzu veya internet bağlantınızı kontrol edin.'
+      );
     }
   };
 
@@ -398,11 +362,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   };
 
-  const handleSelectCategory = (catId: string) => {
-    setSelectedCategoryId(catId);
-    setSelectedTags([]);
-  };
-
   const handleToggleTagFilter = (tag: string) => {
     setSelectedTags((prev) => {
       const exists = prev.some((t) => t.toLowerCase() === tag.toLowerCase());
@@ -411,7 +370,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       }
       return [...prev, tag];
     });
-    setSelectedCategoryId('all');
   };
 
   const handleShareMeme = async (memeToShare: MemeItem | null = activeMeme) => {
@@ -591,8 +549,26 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const uploaderHandle = `@${activeMeme?.uploaderNickname || 'anonim'}`;
   const activeMemeRating = activeMeme
-    ? Math.round(ratingsMap[activeMeme.id] ?? activeMeme.rating)
-    : 5;
+    ? (userRatingsMap[activeMeme.id] ?? (activeMeme as any).userRating ?? 0)
+    : 0;
+
+  const maxDetailMediaWidth = Math.min(windowWidth - 40, 350) - 38;
+  const activeMemeRatio = activeMeme
+    ? measuredRatios[activeMeme.id] || activeMeme.aspectRatio || 1
+    : 1;
+  const maxDetailMediaHeight = Math.max(
+    200,
+    windowHeight - insets.top - insets.bottom - 240
+  );
+  let detailMediaWidth = maxDetailMediaWidth;
+  let detailMediaHeight = Math.round(detailMediaWidth / Math.max(activeMemeRatio, 0.2));
+  if (detailMediaHeight > maxDetailMediaHeight) {
+    detailMediaHeight = maxDetailMediaHeight;
+    detailMediaWidth = Math.max(
+      120,
+      Math.round(detailMediaHeight * Math.max(activeMemeRatio, 0.2))
+    );
+  }
 
   const isVideoMeme = (meme?: MemeItem | null) => {
     if (!meme) return false;
@@ -604,7 +580,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Render a single Pinterest-style Pin card with its natural height
   const renderMasonryPin = (item: { meme: MemeItem; cardHeight: number }) => {
     const { meme, cardHeight } = item;
-    const memeAvg = ratingsMap[meme.id] ?? meme.rating ?? 4.5;
+    const memeAvg = ratingsMap[meme.id] ?? meme.rating ?? 0;
     const formattedAvg = Number(memeAvg).toFixed(1).replace('.', ',');
     const itemUploader = `@${meme.uploaderNickname || 'anonim'}`;
     const isVideo = isVideoMeme(meme);
@@ -737,87 +713,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           />
         }
       >
-        {/* Compact Top Header: Back Button + Title on Left + Search Toggle, Random Roll & Add Meme on Right */}
+        {/* Compact Single-Row Top Header: Back Button + Search Input + Random Roll */}
         <View style={styles.headerTopRow}>
-          <View style={styles.headerLeftGroup}>
-            <Pressable onPress={onBackToHome} style={styles.backBtn}>
-              <CartoonCornerGloss size="sm" top={2.5} left={3} />
-              <ArrowLeft size={20} color="#000000" strokeWidth={3} />
-            </Pressable>
-            <Pressable onPress={onBackToHome} style={styles.titleContainer}>
-              <ColorfulTitle fontSize={24} />
-            </Pressable>
-          </View>
+          <Pressable onPress={onBackToHome} style={styles.backBtn}>
+            <CartoonCornerGloss size="sm" top={2.5} left={3} />
+            <ArrowLeft size={20} color="#000000" strokeWidth={3} />
+          </Pressable>
 
-          <View style={styles.headerActionsRight}>
-            <Pressable
-              onPress={() => setSearchBarOpen((prev) => !prev)}
-              style={[
-                styles.headerCircleBtn,
-                {
-                  backgroundColor: searchBarOpen
-                    ? CARTOON_COLORS.pastelPink
-                    : CARTOON_COLORS.cyan,
-                },
-              ]}
-            >
-              <CartoonCornerGloss size="xs" top={2} left={2} />
-              {searchBarOpen ? (
-                <X size={17} color="#000000" strokeWidth={2.8} />
-              ) : (
-                <Search size={17} color="#000000" strokeWidth={2.8} />
-              )}
-            </Pressable>
-
-            <Pressable
-              onPress={handleRandomMeme}
-              style={[
-                styles.headerCircleBtn,
-                { backgroundColor: CARTOON_COLORS.yellow },
-              ]}
-            >
-              <CartoonCornerGloss size="xs" top={2} left={2} />
-              <Shuffle size={17} color="#000000" strokeWidth={2.8} />
-            </Pressable>
-
-            {onOpenMemeDetective && (
-              <Pressable
-                onPress={onOpenMemeDetective}
-                style={[
-                  styles.headerCircleBtn,
-                  { backgroundColor: CARTOON_COLORS.orange },
-                ]}
-              >
-                <CartoonCornerGloss size="xs" top={2} left={2} />
-                <Text style={{ fontSize: 16 }}>🕵️‍♂️</Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              onPress={() =>
-                onOpenAddMeme(selectedTags[0] || filterQuery || '')
-              }
-              style={[
-                styles.headerCircleBtn,
-                { backgroundColor: CARTOON_COLORS.green },
-              ]}
-            >
-              <CartoonCornerGloss size="xs" top={2} left={2} />
-              <Plus size={18} color="#000000" strokeWidth={3} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Collapsible Cartoon Search Bar (when search icon is tapped) */}
-        {searchBarOpen && (
-          <View style={styles.searchBarRow}>
+          <View style={styles.searchInputFlex}>
             <CartoonSearchInput
+              compact
               value={filterQuery}
               onChangeText={setFilterQuery}
-              placeholder="Birden fazla etiket veya kelime yaz..."
+              placeholder="Meme veya etiket ara..."
               returnKeyType="search"
               onSubmitEditing={handleSearchSubmit}
-              autoFocus
               rightElement={
                 <View style={styles.searchRight}>
                   {filterQuery.length > 0 && (
@@ -825,64 +735,33 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       onPress={() => setFilterQuery('')}
                       style={styles.clearBtn}
                     >
-                      <X size={16} color="#000000" strokeWidth={2.5} />
+                      <X size={14} color="#000000" strokeWidth={2.5} />
                     </Pressable>
                   )}
                   <Pressable
                     onPress={handleSearchSubmit}
                     style={styles.searchIconBtn}
                   >
-                    <CartoonCornerGloss size="sm" top={2} left={3} />
-                    <Search size={19} color="#000000" strokeWidth={2.8} />
+                    <CartoonCornerGloss size="xs" top={2} left={2} />
+                    <Search size={14} color="#000000" strokeWidth={2.8} />
                   </Pressable>
                 </View>
               }
             />
           </View>
-        )}
 
-        {/* Pinterest-style Top Category Tabs Bar ("Tümü", "Anlık Tepki", "Yazılımcı & Ofis", etc.) */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.categoriesScroll}
-          contentContainerStyle={styles.categoriesContainer}
-        >
-          {SITUATION_CATEGORIES.map((cat) => {
-            const isSelected =
-              selectedCategoryId === cat.id && selectedTags.length === 0;
-            return (
-              <Pressable
-                key={cat.id}
-                onPress={() => handleSelectCategory(cat.id)}
-                style={styles.categoryPillWrapper}
-              >
-                <View style={styles.categoryPillShadow} />
-                <View
-                  style={[
-                    styles.categoryPillFace,
-                    {
-                      backgroundColor: isSelected ? cat.color : '#FFFFFF',
-                      transform: isSelected
-                        ? [{ translateX: 1.5 }, { translateY: 1.5 }]
-                        : [],
-                    },
-                  ]}
-                >
-                  <CartoonCornerGloss size="xs" top={2} left={3} />
-                  <Text
-                    style={[
-                      styles.categoryPillText,
-                      isSelected && styles.categoryPillTextActive,
-                    ]}
-                  >
-                    {cat.label}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+          <Pressable
+            onPress={handleRandomMeme}
+            style={styles.randomBtnWrap}
+            accessibilityLabel="Rastgele Meme"
+          >
+            <View pointerEvents="none" style={styles.randomBtnShadow} />
+            <View style={styles.randomBtnFace}>
+              <CartoonCornerGloss size="xs" top={2} left={3} />
+              <Shuffle size={17} color="#000000" strokeWidth={2.8} />
+            </View>
+          </Pressable>
+        </View>
 
         {/* Multi-Select #Tag Chips */}
         <ScrollView
@@ -910,6 +789,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 key={`discover-tag-${tag}`}
                 tag={tag}
                 index={idx}
+                height={38}
                 selected={isTagSelected}
                 onPress={() => handleToggleTagFilter(tag)}
               />
@@ -1006,7 +886,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setDetailModalVisible(false)}
       >
-        <View style={styles.reportOverlay}>
+        <View
+          style={[
+            styles.reportOverlay,
+            {
+              paddingTop: Math.max(insets.top + 12, 20),
+              paddingBottom: Math.max(insets.bottom + 12, 20),
+            },
+          ]}
+        >
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => setDetailModalVisible(false)}
@@ -1052,9 +940,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   shadowOffset={4}
                   showGloss={false}
                   style={styles.detailMediaCardWrap}
-                  contentStyle={styles.detailMediaCardInner}
+                  contentStyle={[
+                    styles.detailMediaCardInner,
+                    { height: Math.min(detailMediaHeight, maxDetailMediaHeight) },
+                  ]}
                 >
-                  <VideoPreviewPlayer uri={activeMeme.imageUrl} height={240} />
+                  <VideoPreviewPlayer
+                    uri={activeMeme.imageUrl}
+                    height={Math.min(detailMediaHeight, maxDetailMediaHeight)}
+                  />
                   <Pressable
                     onPress={() => {
                       setDetailModalVisible(false);
@@ -1074,15 +968,34 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   borderRadius={18}
                   shadowOffset={4}
                   showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={styles.detailMediaCardInner}
+                  style={[
+                    styles.detailMediaCardWrap,
+                    { width: detailMediaWidth, alignSelf: 'center' },
+                  ]}
+                  contentStyle={[
+                    styles.detailMediaCardInner,
+                    { width: detailMediaWidth, height: detailMediaHeight },
+                  ]}
                 >
                   <ExpoImage
                     source={{ uri: activeMeme.imageUrl }}
-                    style={styles.detailMediaImage}
+                    style={[
+                      styles.detailMediaImage,
+                      { width: detailMediaWidth, height: detailMediaHeight },
+                    ]}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     transition={150}
+                    onLoad={(e) => {
+                      const w = e.source?.width;
+                      const h = e.source?.height;
+                      if (w && h) {
+                        const r = w / h;
+                        setMeasuredRatios((prev) =>
+                          prev[activeMeme.id] ? prev : { ...prev, [activeMeme.id]: r }
+                        );
+                      }
+                    }}
                   />
                   <View style={styles.expandHintIcon} pointerEvents="none">
                     <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
@@ -1641,51 +1554,49 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  headerLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
-    flexShrink: 1,
+    marginBottom: 10,
   },
   backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: CARTOON_COLORS.yellow,
-    borderWidth: 2.2,
+    borderWidth: 2.5,
     borderColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
-  },
-  titleContainer: {
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    flexShrink: 1,
-    transform: [{ translateY: Platform.OS === 'ios' ? 3.5 : 0 }],
-  },
-  headerActionsRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     flexShrink: 0,
   },
-  headerCircleBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2.2,
+  searchInputFlex: {
+    flex: 1,
+  },
+  randomBtnWrap: {
+    width: 38,
+    height: 38,
+    position: 'relative',
+    flexShrink: 0,
+  },
+  randomBtnShadow: {
+    position: 'absolute',
+    top: 2.5,
+    left: 2.5,
+    right: -2.5,
+    bottom: -2.5,
+    borderRadius: 19,
+    backgroundColor: '#000000',
+  },
+  randomBtnFace: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 2.5,
     borderColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  searchBarRow: {
-    width: '100%',
-    maxWidth: 366,
-    marginBottom: 8,
+    overflow: 'hidden',
   },
   searchRight: {
     flexDirection: 'row',
@@ -1703,60 +1614,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   searchIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: CARTOON_COLORS.cyan,
-    borderWidth: 2.5,
+    borderWidth: 2,
     borderColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  categoriesScroll: {
-    width: '100%',
-    maxWidth: 366,
-    flexGrow: 0,
-    marginBottom: 4,
-  },
-  categoriesContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 2,
-    paddingVertical: 3,
-  },
-  categoryPillWrapper: {
-    position: 'relative',
-    marginBottom: 4,
-    marginRight: 2,
-  },
-  categoryPillShadow: {
-    position: 'absolute',
-    top: 3,
-    left: 3,
-    width: '100%',
-    height: '100%',
-    borderRadius: 18,
-    backgroundColor: '#000000',
-    zIndex: 1,
-  },
-  categoryPillFace: {
-    position: 'relative',
-    zIndex: 2,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 18,
-    paddingHorizontal: 13,
-    paddingVertical: 5,
-  },
-  categoryPillText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 12.5,
-    color: '#334155',
-  },
-  categoryPillTextActive: {
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
   },
   memeTagsScroll: {
     width: '100%',
@@ -1772,12 +1637,13 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   activeTagClearChip: {
+    height: 38,
     backgroundColor: CARTOON_COLORS.pastelPink,
     borderWidth: 2.5,
     borderColor: '#000000',
-    borderRadius: 16,
-    paddingHorizontal: 11,
-    paddingVertical: 4,
+    borderRadius: 19,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
     marginBottom: 4,
     marginRight: 4,
   },
