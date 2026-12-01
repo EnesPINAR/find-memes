@@ -1,7 +1,17 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class UpdateProfileDto {
+  @ApiPropertyOptional({ example: 'enes_pinar', description: 'Kullanıcı adı' })
+  @IsOptional()
+  @IsString()
+  @MinLength(3, { message: 'Kullanıcı adı en az 3 karakter olmalıdır' })
+  @MaxLength(30, { message: 'Kullanıcı adı en fazla 30 karakter olabilir' })
+  @Matches(/^[a-zA-Z0-9_]+$/, {
+    message: 'Kullanıcı adı sadece harf, rakam ve alt çizgi içerebilir',
+  })
+  username?: string;
+
   @ApiPropertyOptional({ example: 'Enes Pınar', description: 'İsim soyisim' })
   @IsOptional()
   @IsString()

@@ -389,7 +389,12 @@ export default function App() {
                   onOpenAddMeme={(tag) => handleOpenAddMeme(tag)}
                   onTabPress={handleTabPress}
                   userNickname={userNickname}
-                  onUpdateNickname={setUserNickname}
+                  onUpdateNickname={(next) => {
+                    setUserNickname(next);
+                    setCurrentUser((prev) =>
+                      prev ? { ...prev, username: next } : prev
+                    );
+                  }}
                   savedMemeIds={savedMemeIds}
                   onToggleSaveMeme={handleToggleSaveMeme}
                   onLogout={handleLogout}

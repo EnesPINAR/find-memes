@@ -26,7 +26,7 @@ import { profileModalStyles } from './profileModalStyles';
 
 export interface ProfileNotificationItem {
   id: string;
-  type: 'tag_approved' | 'meme_approved' | 'rating' | 'delete_request' | 'system';
+  type: 'tag_approved' | 'meme_approved' | 'meme_rejected' | 'rating' | 'delete_request' | 'system';
   title: string;
   message: string;
   targetType?: string;
@@ -198,12 +198,15 @@ export const ProfileNotificationsModal: React.FC<ProfileNotificationsModalProps>
                 notificationsList.map((item) => {
                   const isTag = item.type === 'tag_approved';
                   const isMeme = item.type === 'meme_approved';
+                  const isRejected = item.type === 'meme_rejected';
                   const isRating = item.type === 'rating';
 
                   const badgeBg = isTag
                     ? CARTOON_COLORS.cyan
                     : isMeme
                     ? CARTOON_COLORS.green
+                    : isRejected
+                    ? CARTOON_COLORS.pastelPink
                     : isRating
                     ? CARTOON_COLORS.yellow
                     : CARTOON_COLORS.pastelPink;
@@ -224,6 +227,8 @@ export const ProfileNotificationsModal: React.FC<ProfileNotificationsModalProps>
                           <Tag size={14} color="#000000" strokeWidth={2.8} />
                         ) : isMeme ? (
                           <CheckCircle2 size={14} color="#000000" strokeWidth={2.8} />
+                        ) : isRejected ? (
+                          <X size={14} color="#DC2626" strokeWidth={3} />
                         ) : isRating ? (
                           <Star size={14} color="#000000" strokeWidth={2.8} fill="#000000" />
                         ) : (

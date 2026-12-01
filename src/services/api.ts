@@ -584,6 +584,7 @@ export const usersApi = {
   },
 
   async updateProfile(data: {
+    username?: string;
     fullName?: string;
     bio?: string;
     avatarEmoji?: string;
@@ -793,9 +794,10 @@ export const adminApi = {
     });
   },
 
-  async rejectPendingMeme(id: string): Promise<{ message: string }> {
+  async rejectPendingMeme(id: string, reason?: string): Promise<{ message: string }> {
     return request<{ message: string }>(`/api/admin/pending-memes/${id}/reject`, {
       method: 'POST',
+      body: JSON.stringify({ reason }),
     });
   },
 

@@ -4,6 +4,7 @@ import {
   BadRequestException,
   UnauthorizedException,
   ForbiddenException,
+  ConflictException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -59,9 +60,28 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
+    let normalizedUsername: string | undefined;
+    if (dto.username !== undefined) {
+      normalizedUsername = dto.username.replace(/^@+/, '').trim().toLowerCase();
+      if (!normalizedUsername || normalizedUsername.length < 3) {
+        throw new BadRequestException('Kullanıcı adı en az 3 karakter olmalıdır');
+      }
+      const existing = await this.prisma.user.findFirst({
+        where: {
+          username: normalizedUsername,
+          id: { not: userId },
+        },
+        select: { id: true },
+      });
+      if (existing) {
+        throw new ConflictException('Bu kullanıcı adı zaten kullanımda');
+      }
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
+        ...(normalizedUsername ? { username: normalizedUsername } : {}),
         fullName: dto.fullName?.trim(),
         bio: dto.bio?.trim(),
         avatarEmoji: dto.avatarEmoji,

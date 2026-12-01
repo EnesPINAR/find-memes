@@ -43,7 +43,7 @@ export class AdminService {
     return pending.map((m) => ({
       id: m.id,
       title: m.title,
-      uploaderName: m.uploader?.fullName || m.uploader?.username || 'Anonim',
+      uploaderName: m.uploader?.username || m.uploader?.fullName || 'anonim',
       tags: m.tags.map((t) => t.tag.name),
       imageUrl: m.mediaUrl,
       thumbnailUrl: m.thumbnailUrl || null,
@@ -107,7 +107,7 @@ export class AdminService {
     };
   }
 
-  async rejectPendingMeme(memeId: string) {
+  async rejectPendingMeme(memeId: string, reason?: string) {
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
     });
@@ -116,10 +116,25 @@ export class AdminService {
       throw new NotFoundException('Meme bulunamadı');
     }
 
+    const cleanReason = reason?.trim() || 'Moderasyon kurallarına uygun değil';
+
     await this.prisma.meme.update({
       where: { id: memeId },
       data: { status: MemeStatus.DELETED },
     });
+
+    if (meme.uploaderId) {
+      await this.prisma.notification.create({
+        data: {
+          userId: meme.uploaderId,
+          type: 'meme_rejected',
+          title: 'Meme Yükleme İsteğin Reddedildi',
+          message: `"${meme.title}" başlıklı meme'in reddedildi. Sebep: ${cleanReason}`,
+          targetType: 'meme',
+          targetId: meme.id,
+        },
+      });
+    }
 
     return {
       message: 'Meme yükleme isteği reddedildi ve pasife alındı',

@@ -881,15 +881,55 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setEditModalVisible(true);
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     const cleanHandle = draftHandle
       .replace(/^@+/, '')
       .trim()
       .toLowerCase()
       .replace(/\s+/g, '_');
 
-    if (!cleanHandle) {
-      Alert.alert('Eksik Bilgi', 'Lütfen geçerli bir kullanıcı adı girin.');
+    if (!cleanHandle || cleanHandle.length < 3 || !/^[a-z0-9_]+$/.test(cleanHandle)) {
+      Alert.alert(
+        'Geçersiz Kullanıcı Adı',
+        'Kullanıcı adı en az 3 karakter olmalı ve yalnızca küçük harf, rakam veya alt çizgi (_) içermelidir.'
+      );
+      return;
+    }
+
+    if (currentUser) {
+      try {
+        const updated = await usersApi.updateProfile({
+          username: cleanHandle,
+          fullName: draftFullName.trim(),
+          bio: draftBio.trim(),
+          avatarEmoji: draftAvatarEmoji,
+          avatarBg: draftAvatarBg,
+        });
+        const nextHandle = updated?.username || cleanHandle;
+        MOCK_MEMES.forEach((m) => {
+          if (
+            m.uploaderNickname.replace(/^@+/, '').trim().toLowerCase() ===
+            userNickname.replace(/^@+/, '').trim().toLowerCase()
+          ) {
+            m.uploaderNickname = nextHandle;
+          }
+        });
+        onUpdateNickname(nextHandle);
+        setFullName(updated?.fullName || draftFullName.trim() || 'Meme Avcısı');
+        setBioText(updated?.bio || draftBio.trim() || 'Her duruma uygun bir meme mutlaka vardır 🎯');
+        setAvatarEmoji(updated?.avatarEmoji || draftAvatarEmoji);
+        setAvatarBg(updated?.avatarBg || draftAvatarBg);
+        setProfileBgPattern(draftBgPattern);
+        setProfileBgThemeId(draftBgThemeId);
+        saveStoredBgSettings(draftBgPattern, draftBgThemeId);
+        setEditModalVisible(false);
+        fetchUserCollections();
+      } catch (err: any) {
+        Alert.alert(
+          'Güncellenemedi',
+          err?.message || 'Profil güncellenirken bir sorun oluştu.'
+        );
+      }
       return;
     }
 
@@ -912,15 +952,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setProfileBgThemeId(draftBgThemeId);
     saveStoredBgSettings(draftBgPattern, draftBgThemeId);
     setEditModalVisible(false);
-
-    if (currentUser) {
-      usersApi.updateProfile({
-        fullName: draftFullName.trim(),
-        bio: draftBio.trim(),
-        avatarEmoji: draftAvatarEmoji,
-        avatarBg: draftAvatarBg,
-      }).catch((err) => console.warn('Profile update error:', err));
-    }
   };
 
   const handleOpenSettings = () => {

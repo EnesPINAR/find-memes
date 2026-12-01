@@ -32,6 +32,10 @@ import {
   DISMISS_REASON_OPTIONS,
 } from '../components/admin/AdminDismissReportModal';
 import {
+  AdminRejectMemeModal,
+  REJECT_MEME_REASON_OPTIONS,
+} from '../components/admin/AdminRejectMemeModal';
+import {
   adminApi,
   AdminDeleteRequest,
   AdminSuggestedTag,
@@ -108,6 +112,12 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [selectedDismissReason, setSelectedDismissReason] = useState<string>(DISMISS_REASON_OPTIONS[0]);
   const [customDismissNote, setCustomDismissNote] = useState('');
   const [isDismissingReport, setIsDismissingReport] = useState(false);
+
+  // Reject Pending Meme with Reason State (Tab 1)
+  const [rejectMemeTarget, setRejectMemeTarget] = useState<{ id: string; title: string } | null>(null);
+  const [selectedRejectReason, setSelectedRejectReason] = useState<string>(REJECT_MEME_REASON_OPTIONS[0]);
+  const [customRejectNote, setCustomRejectNote] = useState('');
+  const [isRejectingMeme, setIsRejectingMeme] = useState(false);
 
   // Tabs navigation
   const switchTab = useCallback(
@@ -322,26 +332,33 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   };
 
   const handleRejectUpload = (id: string, title: string) => {
-    Alert.alert('Meme Reddet', `"${title}" başlıklı yükleme isteğini reddetmek istiyor musunuz?`, [
-      { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Reddet',
-        style: 'destructive',
-        onPress: async () => {
-          setActionInProgressId(id);
-          try {
-            await adminApi.rejectPendingMeme(id);
-            setPendingUploads((prev) => prev.filter((item) => item.id !== id));
-            Alert.alert('Reddedildi', 'Meme ekleme isteği reddedildi.');
-            loadAdminData();
-          } catch (err: any) {
-            Alert.alert('Hata', err?.message || 'Meme reddedilemedi.');
-          } finally {
-            setActionInProgressId(null);
-          }
-        },
-      },
-    ]);
+    setRejectMemeTarget({ id, title });
+    setSelectedRejectReason(REJECT_MEME_REASON_OPTIONS[0]);
+    setCustomRejectNote('');
+  };
+
+  const handleConfirmRejectUpload = async () => {
+    if (!rejectMemeTarget) return;
+    const finalReason =
+      selectedRejectReason === 'Diğer (Özel Açıklama)'
+        ? customRejectNote.trim() || 'Moderasyon kurallarına uygun değil'
+        : selectedRejectReason;
+
+    setIsRejectingMeme(true);
+    try {
+      await adminApi.rejectPendingMeme(rejectMemeTarget.id, finalReason);
+      setPendingUploads((prev) => prev.filter((item) => item.id !== rejectMemeTarget.id));
+      setRejectMemeTarget(null);
+      Alert.alert(
+        'Reddedildi ✕',
+        `Meme isteği "${finalReason}" sebebiyle reddedildi ve kullanıcıya bildirim gönderildi.`
+      );
+      loadAdminData();
+    } catch (err: any) {
+      Alert.alert('Hata', err?.message || 'Meme reddedilemedi.');
+    } finally {
+      setIsRejectingMeme(false);
+    }
   };
 
   // ==================== TAB 2 ACTIONS (DELETE REQUESTS) ====================
@@ -908,6 +925,19 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         isDismissing={isDismissingReport}
         onConfirm={handleConfirmDismiss}
         onClose={() => setDismissReportTarget(null)}
+      />
+
+      {/* REJECT PENDING MEME REASON MODAL (TAB 1) */}
+      <AdminRejectMemeModal
+        visible={Boolean(rejectMemeTarget)}
+        memeTitle={rejectMemeTarget?.title}
+        selectedReason={selectedRejectReason}
+        onSelectReason={setSelectedRejectReason}
+        customNote={customRejectNote}
+        onChangeCustomNote={setCustomRejectNote}
+        isRejecting={isRejectingMeme}
+        onConfirm={handleConfirmRejectUpload}
+        onClose={() => setRejectMemeTarget(null)}
       />
 
       {/* Floating Bottom Nav Bar */}

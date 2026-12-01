@@ -66,8 +66,11 @@ export class AdminController {
   @Post('pending-memes/:id/reject')
   @ApiOperation({ summary: 'Yüklenen memeyi reddet' })
   @ApiResponse({ status: 200, description: 'Meme reddedildi' })
-  async rejectPendingMeme(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.rejectPendingMeme(id);
+  async rejectPendingMeme(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.adminService.rejectPendingMeme(id, body?.reason);
   }
 
   // ==================== DELETE REQUESTS ====================

@@ -61,7 +61,7 @@ export class DetectiveService {
     return {
       id: req.id,
       userId: req.userId,
-      userName: req.user?.fullName || req.user?.username || 'İsimsiz Dedektif',
+      userName: req.user?.username || req.user?.fullName || 'İsimsiz Dedektif',
       userAvatar: req.user?.avatarEmoji || '🕵️‍♂️',
       title: req.title,
       description: req.description,
@@ -74,7 +74,7 @@ export class DetectiveService {
         id: s.id,
         requestId: s.requestId,
         userId: s.userId,
-        userName: s.user?.fullName || s.user?.username || 'Yardımsever Üye',
+        userName: s.user?.username || s.user?.fullName || 'Yardımsever Üye',
         userAvatar: s.user?.avatarEmoji || '💡',
         userBadge: s.user?.role === Role.ADMIN ? 'Moderatör' : 'Meme Arayıcısı',
         memeUrl: s.memeUrl,
@@ -157,7 +157,7 @@ export class DetectiveService {
     });
 
     const suggesterName =
-      sug.user?.fullName || sug.user?.username || 'Bir kullanıcı';
+      sug.user?.username || sug.user?.fullName || 'Bir kullanıcı';
 
     if (request.userId !== userId) {
       await this.prisma.notification.create({
@@ -176,7 +176,7 @@ export class DetectiveService {
       id: sug.id,
       requestId: sug.requestId,
       userId: sug.userId,
-      userName: sug.user?.fullName || sug.user?.username || 'Yardımsever Üye',
+      userName: sug.user?.username || sug.user?.fullName || 'Yardımsever Üye',
       userAvatar: sug.user?.avatarEmoji || '💡',
       userBadge: sug.user?.role === Role.ADMIN ? 'Moderatör' : 'Meme Arayıcısı',
       memeUrl: sug.memeUrl,
