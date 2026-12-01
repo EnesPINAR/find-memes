@@ -10,6 +10,7 @@ generator client {
 enum Role {
   USER
   ADMIN
+  CEO
 }
 
 enum MediaType {
@@ -51,6 +52,7 @@ model User {
   avatarEmoji          String              @default("🐹")
   avatarBg             String              @default("#FFE600")
   role                 Role                @default(USER)
+  adminPermissions     Json?               @map("admin_permissions")
   notificationsEnabled Boolean             @default(true)
   isActive             Boolean             @default(true)
   deletedAt            DateTime?

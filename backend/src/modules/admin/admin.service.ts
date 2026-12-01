@@ -2,13 +2,23 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { CreateAdminDto } from './dto/create-admin.dto';
+import { UpdateAdminPermissionsDto } from './dto/update-admin-permissions.dto';
+import {
+  DEFAULT_ADMIN_PERMISSIONS,
+  resolveAdminPermissions,
+} from '../../common/constants/admin-permissions';
 import {
   RequestStatus,
   MemeStatus,
   ReportStatus,
+  Role,
 } from '@prisma/client';
 
 @Injectable()
@@ -443,7 +453,8 @@ export class AdminService {
 
   // ==================== ADMIN STATS ====================
 
-  async getStats() {
+  async getStats(userRole: Role = Role.CEO, rawPermissions?: unknown) {
+    const perms = resolveAdminPermissions(userRole, rawPermissions);
     const [
       totalUsers,
       totalMemes,
@@ -454,16 +465,24 @@ export class AdminService {
     ] = await Promise.all([
       this.prisma.user.count({ where: { isActive: true } }),
       this.prisma.meme.count({ where: { status: MemeStatus.ACTIVE } }),
-      this.prisma.meme.count({ where: { status: MemeStatus.PENDING } }),
-      this.prisma.memeDeleteRequest.count({
-        where: { status: RequestStatus.PENDING },
-      }),
-      this.prisma.suggestedTag.count({
-        where: { status: RequestStatus.PENDING },
-      }),
-      this.prisma.report.count({
-        where: { status: ReportStatus.PENDING },
-      }),
+      perms.manageUploads
+        ? this.prisma.meme.count({ where: { status: MemeStatus.PENDING } })
+        : Promise.resolve(0),
+      perms.manageDeletes
+        ? this.prisma.memeDeleteRequest.count({
+            where: { status: RequestStatus.PENDING },
+          })
+        : Promise.resolve(0),
+      perms.manageTags
+        ? this.prisma.suggestedTag.count({
+            where: { status: RequestStatus.PENDING },
+          })
+        : Promise.resolve(0),
+      perms.manageReports
+        ? this.prisma.report.count({
+            where: { status: ReportStatus.PENDING },
+          })
+        : Promise.resolve(0),
     ]);
 
     return {
@@ -480,9 +499,11 @@ export class AdminService {
 
   // ==================== ADMIN HISTORY ====================
 
-  async getHistory() {
+  async getHistory(userRole: Role = Role.CEO, rawPermissions?: unknown) {
+    const perms = resolveAdminPermissions(userRole, rawPermissions);
     const [deletedMemes, addedTags, reportsHistory, approvedMemes] = await Promise.all([
-      this.prisma.memeDeleteRequest.findMany({
+      perms.manageDeletes
+        ? this.prisma.memeDeleteRequest.findMany({
         where: { status: RequestStatus.APPROVED },
         orderBy: { updatedAt: 'desc' },
         include: {
@@ -503,8 +524,10 @@ export class AdminService {
             },
           },
         },
-      }),
-      this.prisma.suggestedTag.findMany({
+      })
+        : Promise.resolve([]),
+      perms.manageTags
+        ? this.prisma.suggestedTag.findMany({
         where: {
           status: { in: [RequestStatus.APPROVED, RequestStatus.REJECTED] },
         },
@@ -526,8 +549,10 @@ export class AdminService {
             },
           },
         },
-      }),
-      this.prisma.report.findMany({
+      })
+        : Promise.resolve([]),
+      perms.manageReports
+        ? this.prisma.report.findMany({
         where: {
           status: { in: [ReportStatus.RESOLVED, ReportStatus.DISMISSED] },
         },
@@ -549,8 +574,10 @@ export class AdminService {
             },
           },
         },
-      }),
-      this.prisma.meme.findMany({
+      })
+        : Promise.resolve([]),
+      perms.manageUploads
+        ? this.prisma.meme.findMany({
         where: { status: MemeStatus.ACTIVE },
         orderBy: { createdAt: 'desc' },
         take: 15,
@@ -566,7 +593,8 @@ export class AdminService {
             include: { tag: true },
           },
         },
-      }),
+      })
+        : Promise.resolve([]),
     ]);
 
     return {
@@ -582,6 +610,160 @@ export class AdminService {
         approvedAt: m.createdAt,
         tags: m.tags.map((t) => t.tag.name),
       })),
+    };
+  }
+
+  // ==================== CEO: ADMIN ACCOUNT MANAGEMENT ====================
+
+  async getAdminAccounts() {
+    const accounts = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        role: { in: [Role.ADMIN, Role.CEO] },
+      },
+      orderBy: [{ role: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        fullName: true,
+        avatarEmoji: true,
+        avatarBg: true,
+        role: true,
+        adminPermissions: true,
+        createdAt: true,
+      },
+    });
+
+    return accounts.map((acc) => ({
+      ...acc,
+      adminPermissions: resolveAdminPermissions(acc.role, acc.adminPermissions),
+    }));
+  }
+
+  async createAdminAccount(dto: CreateAdminDto) {
+    const cleanEmail = dto.email.toLowerCase().trim();
+    const cleanUsername = dto.username.replace(/^@+/, '').toLowerCase().trim();
+
+    const existing = await this.prisma.user.findFirst({
+      where: {
+        OR: [{ email: cleanEmail }, { username: cleanUsername }],
+      },
+      select: { email: true, username: true },
+    });
+
+    if (existing) {
+      if (existing.email === cleanEmail) {
+        throw new ConflictException('Bu e-posta adresi zaten kayıtlı');
+      }
+      throw new ConflictException('Bu kullanıcı adı zaten kullanımda');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+
+    const created = await this.prisma.user.create({
+      data: {
+        email: cleanEmail,
+        username: cleanUsername,
+        passwordHash,
+        fullName: dto.fullName.trim(),
+        bio: 'Sistem yöneticisi ve moderasyon sorumlusu 🛡️',
+        avatarEmoji: dto.avatarEmoji || '🛡️',
+        avatarBg: dto.avatarBg || '#EC4899',
+        role: Role.ADMIN,
+        adminPermissions: DEFAULT_ADMIN_PERMISSIONS as any,
+      },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        fullName: true,
+        avatarEmoji: true,
+        avatarBg: true,
+        role: true,
+        adminPermissions: true,
+        createdAt: true,
+      },
+    });
+
+    return {
+      ...created,
+      adminPermissions: resolveAdminPermissions(
+        created.role,
+        created.adminPermissions,
+      ),
+    };
+  }
+
+  async updateAdminPermissions(
+    adminId: string,
+    dto: UpdateAdminPermissionsDto,
+  ) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: {
+        id: true,
+        role: true,
+        isActive: true,
+        adminPermissions: true,
+      },
+    });
+
+    if (!target || !target.isActive) {
+      throw new NotFoundException('Yönetici hesabı bulunamadı');
+    }
+
+    if (target.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        'Yalnızca ADMIN rolündeki hesapların yetkileri düzenlenebilir',
+      );
+    }
+
+    const currentPerms = resolveAdminPermissions(
+      target.role,
+      target.adminPermissions,
+    );
+    const nextPerms = {
+      manageUploads:
+        dto.manageUploads !== undefined
+          ? dto.manageUploads
+          : currentPerms.manageUploads,
+      manageDeletes:
+        dto.manageDeletes !== undefined
+          ? dto.manageDeletes
+          : currentPerms.manageDeletes,
+      manageTags:
+        dto.manageTags !== undefined ? dto.manageTags : currentPerms.manageTags,
+      manageReports:
+        dto.manageReports !== undefined
+          ? dto.manageReports
+          : currentPerms.manageReports,
+    };
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: {
+        adminPermissions: nextPerms as any,
+      },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        fullName: true,
+        avatarEmoji: true,
+        avatarBg: true,
+        role: true,
+        adminPermissions: true,
+        createdAt: true,
+      },
+    });
+
+    return {
+      ...updated,
+      adminPermissions: resolveAdminPermissions(
+        updated.role,
+        updated.adminPermissions,
+      ),
     };
   }
 }

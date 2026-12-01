@@ -75,7 +75,17 @@ import {
 import { MOCK_MEMES } from '../data/mockMemes';
 import { MemeItem } from '../types/meme';
 
-import { UserProfile, adminApi, AdminHistory, memesApi, usersApi, resolveMediaUrl } from '../services/api';
+import {
+  UserProfile,
+  adminApi,
+  AdminHistory,
+  memesApi,
+  usersApi,
+  resolveMediaUrl,
+  isAdminOrCeo,
+  isCeoRole,
+  getEffectiveAdminPermissions,
+} from '../services/api';
 import { extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 export type { ProfileBgPattern, ProfileBgTheme, PatternOption };
@@ -88,6 +98,7 @@ interface ProfileScreenProps {
   onTabPress: (tab: TabType) => void;
   userNickname: string;
   onUpdateNickname: (newNickname: string) => void;
+  onUpdateUserProfile?: (updated: UserProfile) => void;
   savedMemeIds: string[];
   onToggleSaveMeme: (memeId: string) => void;
   onLogout?: () => void;
@@ -113,6 +124,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onTabPress,
   userNickname,
   onUpdateNickname,
+  onUpdateUserProfile,
   savedMemeIds,
   onToggleSaveMeme,
   onLogout,
@@ -135,14 +147,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [avatarEmoji, setAvatarEmoji] = useState(currentUser?.avatarEmoji || '🐹');
   const [avatarBg, setAvatarBg] = useState(currentUser?.avatarBg || CARTOON_COLORS.yellow);
   const [emailAddress, setEmailAddress] = useState(currentUser?.email || '');
+  const [notificationsEnabled, setNotificationsEnabled] = useState(
+    currentUser?.notificationsEnabled ?? true
+  );
 
   useEffect(() => {
     if (currentUser) {
       if (currentUser.fullName) setFullName(currentUser.fullName);
       if (currentUser.email) setEmailAddress(currentUser.email);
-      if (currentUser.bio) setBioText(currentUser.bio);
+      if (currentUser.bio !== undefined) {
+        setBioText(
+          currentUser.bio ||
+            'Her duruma uygun bir meme mutlaka vardır 🎯 Favori meme koleksiyonum ve kendi yüklediklerim.'
+        );
+      }
       if (currentUser.avatarEmoji) setAvatarEmoji(currentUser.avatarEmoji);
       if (currentUser.avatarBg) setAvatarBg(currentUser.avatarBg);
+      if (typeof currentUser.notificationsEnabled === 'boolean') {
+        setNotificationsEnabled(currentUser.notificationsEnabled);
+      }
     }
   }, [currentUser]);
 
@@ -177,7 +200,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
   // Notifications (Bell Icon) Modal State & List
   const notificationsUserKey = currentUser?.id || currentUser?.username || userNickname || 'guest';
@@ -306,7 +328,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     handleToggleNotificationRead(item.id);
   };
 
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const isAdmin = isAdminOrCeo(currentUser?.role);
+  const isCeo = isCeoRole(currentUser?.role);
+  const adminPermissions = useMemo(
+    () => getEffectiveAdminPermissions(currentUser),
+    [currentUser]
+  );
+  const visibleAdminTabs = useMemo<AdminCollectionTab[]>(() => {
+    const list: AdminCollectionTab[] = [];
+    if (adminPermissions.manageUploads) list.push('approved_memes');
+    if (adminPermissions.manageDeletes) list.push('deleted_memes');
+    if (adminPermissions.manageTags) list.push('added_tags');
+    if (adminPermissions.manageReports) list.push('reports_history');
+    return list;
+  }, [adminPermissions]);
 
   // Multi-select tag filters in profile
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -475,7 +510,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const segmentsWidthRef = useRef(0);
 
   const switchCollectionTab = useCallback((nextTab: string) => {
-    const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
+    const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
     const targetIdx = order.indexOf(nextTab);
     if (targetIdx === -1) return;
     activeTabRef.current = nextTab;
@@ -492,7 +527,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       friction: 8,
       tension: 80,
     }).start();
-  }, [isAdmin, tabAnim]);
+  }, [isAdmin, tabAnim, visibleAdminTabs]);
+
+  useEffect(() => {
+    if (!isAdmin || visibleAdminTabs.length === 0) return;
+    if (!visibleAdminTabs.includes(activeAdminTab)) {
+      switchCollectionTab(visibleAdminTabs[0]);
+    }
+  }, [isAdmin, visibleAdminTabs, activeAdminTab, switchCollectionTab]);
 
   // Dragging finger directly along the SwiftUI TabsPickerStyle segmented bar
   const pickerPanResponder = useMemo(
@@ -501,16 +543,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_, gestureState) =>
+          (!isAdmin || visibleAdminTabs.length > 1) &&
           Math.abs(gestureState.dx) > 7 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+          (!isAdmin || visibleAdminTabs.length > 1) &&
           Math.abs(gestureState.dx) > 7 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderTerminationRequest: () => false,
         onShouldBlockNativeResponder: () => true,
         onPanResponderGrant: () => {
           setPageScrollEnabled(false);
-          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
+          const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
           const startTab = touchDownTabRef.current || activeTabRef.current;
           const startIdx = order.indexOf(startTab);
           dragStartIdxRef.current = startIdx >= 0 ? startIdx : 0;
@@ -527,7 +571,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         },
         onPanResponderMove: (_, gestureState) => {
           const totalW = segmentsWidthRef.current || 300;
-          const count = isAdmin ? 4 : 3;
+          const count = isAdmin ? Math.max(1, visibleAdminTabs.length) : 3;
           const segW = totalW / count;
           const currentIdx = dragStartIdxRef.current + gestureState.dx / segW;
           const clampedIdx = Math.max(0, Math.min(count - 1, currentIdx));
@@ -536,21 +580,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onPanResponderRelease: (_, gestureState) => {
           setPageScrollEnabled(true);
           const totalW = segmentsWidthRef.current || 300;
-          const count = isAdmin ? 4 : 3;
+          const count = isAdmin ? Math.max(1, visibleAdminTabs.length) : 3;
           const segW = totalW / count;
           const rawIdx = dragStartIdxRef.current + gestureState.dx / segW;
           const snappedIdx = Math.round(Math.max(0, Math.min(count - 1, rawIdx)));
-          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
-          switchCollectionTab(order[snappedIdx]);
+          const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
+          if (order[snappedIdx]) {
+            switchCollectionTab(order[snappedIdx]);
+          }
         },
         onPanResponderTerminate: () => {
           setPageScrollEnabled(true);
-          const order: string[] = isAdmin ? ADMIN_TAB_ORDER : PROFILE_TAB_ORDER;
+          const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
           const currentIdx = order.indexOf(activeTabRef.current);
-          switchCollectionTab(order[currentIdx >= 0 ? currentIdx : 0]);
+          if (order.length > 0) {
+            switchCollectionTab(order[currentIdx >= 0 ? currentIdx : 0]);
+          }
         },
       }),
-    [isAdmin, switchCollectionTab, tabAnim]
+    [isAdmin, switchCollectionTab, tabAnim, visibleAdminTabs]
   );
 
   // User's star ratings map (memeId -> 1..5 stars)
@@ -914,7 +962,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             m.uploaderNickname = nextHandle;
           }
         });
-        onUpdateNickname(nextHandle);
+        if (onUpdateUserProfile && updated) {
+          onUpdateUserProfile(updated);
+        } else {
+          onUpdateNickname(nextHandle);
+        }
         setFullName(updated?.fullName || draftFullName.trim() || 'Meme Avcısı');
         setBioText(updated?.bio || draftBio.trim() || 'Her duruma uygun bir meme mutlaka vardır 🎯');
         setAvatarEmoji(updated?.avatarEmoji || draftAvatarEmoji);
@@ -952,6 +1004,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setProfileBgThemeId(draftBgThemeId);
     saveStoredBgSettings(draftBgPattern, draftBgThemeId);
     setEditModalVisible(false);
+  };
+
+  const handleToggleNotificationsEnabled = () => {
+    const nextVal = !notificationsEnabled;
+    setNotificationsEnabled(nextVal);
+    if (currentUser) {
+      usersApi
+        .updateProfile({ notificationsEnabled: nextVal })
+        .then((updated) => {
+          if (onUpdateUserProfile && updated) {
+            onUpdateUserProfile(updated);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleOpenSettings = () => {
@@ -1314,9 +1381,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <Text style={styles.handlePillText}>@{userNickname}</Text>
                 </View>
                 {isAdmin && (
-                  <View style={styles.adminRolePill}>
-                    <ShieldAlert size={12} color="#FFFFFF" strokeWidth={2.6} />
-                    <Text style={styles.adminRolePillText}>YÖNETİCİ</Text>
+                  <View
+                    style={[
+                      styles.adminRolePill,
+                      isCeo && { backgroundColor: CARTOON_COLORS.yellow },
+                    ]}
+                  >
+                    <ShieldAlert
+                      size={12}
+                      color={isCeo ? '#000000' : '#FFFFFF'}
+                      strokeWidth={2.6}
+                    />
+                    <Text
+                      style={[
+                        styles.adminRolePillText,
+                        isCeo && { color: '#000000' },
+                      ]}
+                    >
+                      {isCeo ? 'CEO 👑' : 'YÖNETİCİ'}
+                    </Text>
                   </View>
                 )}
               </View>
@@ -1327,6 +1410,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
 
           {/* SwiftUI TabsPickerStyle Segmented Picker right below Bio (tiny padding: 4 + sliding thumb) */}
+          {(!isAdmin || visibleAdminTabs.length > 0) && (
           <View style={styles.tabsPickerTrack}>
             <View
               style={styles.tabsSegmentsRow}
@@ -1345,7 +1429,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={[
                     styles.tabsPickerActiveThumb,
                     {
-                      width: segmentsWidth / (isAdmin ? 4 : 3),
+                      width: segmentsWidth / (isAdmin ? visibleAdminTabs.length : 3),
                       backgroundColor: isAdmin
                         ? activeAdminTab === 'approved_memes'
                           ? CARTOON_COLORS.green
@@ -1361,18 +1445,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         : CARTOON_COLORS.green,
                       transform: [
                         {
-                          translateX: tabAnim.interpolate({
-                            inputRange: isAdmin ? [0, 1, 2, 3] : [0, 1, 2],
-                            outputRange: isAdmin
-                              ? [
-                                  0,
-                                  segmentsWidth / 4,
-                                  (segmentsWidth / 4) * 2,
-                                  (segmentsWidth / 4) * 3,
-                                ]
-                              : [0, segmentsWidth / 3, (segmentsWidth / 3) * 2],
-                            extrapolate: 'clamp',
-                          }),
+                          translateX:
+                            isAdmin && visibleAdminTabs.length <= 1
+                              ? 0
+                              : tabAnim.interpolate({
+                                  inputRange: isAdmin
+                                    ? visibleAdminTabs.map((_, i) => i)
+                                    : [0, 1, 2],
+                                  outputRange: isAdmin
+                                    ? visibleAdminTabs.map(
+                                        (_, i) => (segmentsWidth / visibleAdminTabs.length) * i
+                                      )
+                                    : [0, segmentsWidth / 3, (segmentsWidth / 3) * 2],
+                                  extrapolate: 'clamp',
+                                }),
                         },
                       ],
                     },
@@ -1382,6 +1468,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
               {isAdmin ? (
                 <>
+                  {adminPermissions.manageUploads && (
                   <Pressable
                     onPress={() => switchCollectionTab('approved_memes')}
                     onPressIn={() => {
@@ -1408,7 +1495,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       Onaylanan
                     </Text>
                   </Pressable>
+                  )}
 
+                  {adminPermissions.manageDeletes && (
                   <Pressable
                     onPress={() => switchCollectionTab('deleted_memes')}
                     onPressIn={() => {
@@ -1435,7 +1524,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       Silinen
                     </Text>
                   </Pressable>
+                  )}
 
+                  {adminPermissions.manageTags && (
                   <Pressable
                     onPress={() => switchCollectionTab('added_tags')}
                     onPressIn={() => {
@@ -1462,7 +1553,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       Etiket
                     </Text>
                   </Pressable>
+                  )}
 
+                  {adminPermissions.manageReports && (
                   <Pressable
                     onPress={() => switchCollectionTab('reports_history')}
                     onPressIn={() => {
@@ -1489,6 +1582,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       Rapor
                     </Text>
                   </Pressable>
+                  )}
                 </>
               ) : (
                 <>
@@ -1585,6 +1679,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               )}
             </View>
           </View>
+          )}
 
           {/* Quick Actions inside Profile Card */}
           <View style={styles.profileQuickActionsRow}>
@@ -2043,7 +2138,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         passwordMessage={passwordMessage}
         onUpdatePassword={handleUpdatePassword}
         notificationsEnabled={notificationsEnabled}
-        onToggleNotifications={() => setNotificationsEnabled((prev) => !prev)}
+        onToggleNotifications={handleToggleNotificationsEnabled}
         isAdmin={isAdmin}
         onLogout={() => {
           setSettingsModalVisible(false);
@@ -2091,13 +2186,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onToggleRead={handleToggleNotificationRead}
         onPressNotification={handlePressNotification}
         onDelete={handleDeleteNotification}
-        onToggleNotificationsEnabled={() => {
-          const nextVal = !notificationsEnabled;
-          setNotificationsEnabled(nextVal);
-          if (currentUser) {
-            usersApi.updateProfile({ notificationsEnabled: nextVal }).catch(() => {});
-          }
-        }}
+        onToggleNotificationsEnabled={handleToggleNotificationsEnabled}
       />
 
       <EditProfileModal

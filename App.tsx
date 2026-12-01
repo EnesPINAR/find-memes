@@ -29,7 +29,15 @@ import { TabType } from './src/components/BottomNavBar';
 import { MemeItem } from './src/types/meme';
 import { MemeRequestItem } from './src/types/memeRequest';
 import { MOCK_MEMES } from './src/data/mockMemes';
-import { authApi, memesApi, usersApi, getStoredToken, UserProfile } from './src/services/api';
+import {
+  authApi,
+  memesApi,
+  usersApi,
+  getStoredToken,
+  UserProfile,
+  isAdminOrCeo,
+  isCeoRole,
+} from './src/services/api';
 import { memeRequestsService } from './src/services/memeRequestsService';
 
 enableScreens(true);
@@ -147,11 +155,14 @@ export default function App() {
     setCurrentUser(user);
     setUserNickname(user.username);
     loadSavedMemeIds();
-    if (user.role === 'ADMIN') {
+    if (isAdminOrCeo(user.role)) {
       if (navigationRef.isReady()) {
         navigationRef.reset({ index: 0, routes: [{ name: 'AdminManagement' }] });
       }
-      Alert.alert('Yönetici Girişi Yapıldı 🛡️', `${user.fullName} olarak giriş yapıldı. Meme Yönetim Paneli açıldı.`);
+      Alert.alert(
+        isCeoRole(user.role) ? 'CEO Girişi Yapıldı 👑' : 'Yönetici Girişi Yapıldı 🛡️',
+        `${user.fullName} olarak giriş yapıldı. Meme Yönetim Paneli açıldı.`
+      );
     } else {
       if (navigationRef.isReady()) {
         navigationRef.reset({ index: 0, routes: [{ name: 'SearchHome' }] });
@@ -202,7 +213,7 @@ export default function App() {
       }
       return;
     }
-    if (currentUser?.role === 'ADMIN') {
+    if (isAdminOrCeo(currentUser?.role)) {
       Alert.alert(
         'Yönetici Hesabı 🛡️',
         'Yönetici hesapları yeni meme ekleyemez. Meme yönetim ekranına yönlendiriliyorsunuz.'
@@ -259,7 +270,7 @@ export default function App() {
         );
         return;
       }
-      if (currentUser.role === 'ADMIN') {
+      if (isAdminOrCeo(currentUser.role)) {
         navigationRef.navigate('AdminManagement');
         return;
       }
@@ -327,7 +338,7 @@ export default function App() {
                     props.navigation.navigate('SearchResults', { query: q });
                   }}
                   onTabPress={handleTabPress}
-                  isAdmin={currentUser?.role === 'ADMIN'}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
                 />
               )}
             </Stack.Screen>
@@ -342,7 +353,7 @@ export default function App() {
                   onOpenMemeDetective={handleOpenMemeDetective}
                   savedMemeIds={savedMemeIds}
                   onToggleSaveMeme={handleToggleSaveMeme}
-                  isAdmin={currentUser?.role === 'ADMIN'}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
                 />
               )}
             </Stack.Screen>
@@ -360,7 +371,7 @@ export default function App() {
                   onOpenMemeDetective={handleOpenMemeDetective}
                   savedMemeIds={savedMemeIds}
                   onToggleSaveMeme={handleToggleSaveMeme}
-                  isAdmin={currentUser?.role === 'ADMIN'}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
                 />
               )}
             </Stack.Screen>
@@ -395,6 +406,12 @@ export default function App() {
                       prev ? { ...prev, username: next } : prev
                     );
                   }}
+                  onUpdateUserProfile={(updated) => {
+                    setUserNickname(updated.username);
+                    setCurrentUser((prev) =>
+                      prev ? { ...prev, ...updated } : updated
+                    );
+                  }}
                   savedMemeIds={savedMemeIds}
                   onToggleSaveMeme={handleToggleSaveMeme}
                   onLogout={handleLogout}
@@ -410,7 +427,7 @@ export default function App() {
                   onBackToHome={() => props.navigation.goBack()}
                   onTabPress={handleTabPress}
                   currentUser={currentUser}
-                  isAdmin={currentUser?.role === 'ADMIN'}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
                   onOpenDetail={(req) => {
                     props.navigation.navigate('MemeDetectiveDetail', { request: req });
                   }}
@@ -424,7 +441,7 @@ export default function App() {
                 <MemeDetectiveDetailScreen
                   request={props.route.params.request}
                   currentUser={currentUser}
-                  isAdmin={currentUser?.role === 'ADMIN'}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
                   onBack={() => props.navigation.goBack()}
                   onAddAsMeme={(url) => handleOpenAddMeme('', url)}
                 />
@@ -436,6 +453,14 @@ export default function App() {
                 <AdminManagementScreen
                   onBackToHome={() => props.navigation.goBack()}
                   onTabPress={handleTabPress}
+                  isCeo={isCeoRole(currentUser?.role)}
+                  currentUser={currentUser}
+                  onRefreshUserProfile={(profile) => {
+                    setUserNickname(profile.username);
+                    setCurrentUser((prev) =>
+                      prev ? { ...prev, ...profile } : profile
+                    );
+                  }}
                 />
               )}
             </Stack.Screen>

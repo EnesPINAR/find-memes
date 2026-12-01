@@ -13,10 +13,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { ShieldAlert, ArrowLeft } from 'lucide-react-native';
+import { ShieldAlert, ArrowLeft, UserPlus, ShieldCheck } from 'lucide-react-native';
 
 import {
   CartoonCard,
+  CartoonButton,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
@@ -35,35 +36,54 @@ import {
   AdminRejectMemeModal,
   REJECT_MEME_REASON_OPTIONS,
 } from '../components/admin/AdminRejectMemeModal';
+import { AdminCreateAdminModal } from '../components/admin/AdminCreateAdminModal';
+import { CeoManageAdminsModal } from '../components/admin/CeoManageAdminsModal';
 import {
   adminApi,
+  usersApi,
+  UserProfile,
   AdminDeleteRequest,
   AdminSuggestedTag,
   AdminReport,
-  AdminStats,
   AdminPendingMeme,
   resolveMediaUrl,
+  getEffectiveAdminPermissions,
 } from '../services/api';
 
 type AdminTab = 'upload_requests' | 'delete_requests' | 'suggested_tags' | 'reports';
 
-const TAB_ORDER: AdminTab[] = [
-  'upload_requests',
-  'delete_requests',
-  'suggested_tags',
-  'reports',
-];
-
 interface AdminManagementScreenProps {
   onBackToHome: () => void;
   onTabPress: (tab: TabType) => void;
+  isCeo?: boolean;
+  currentUser?: UserProfile | null;
+  onRefreshUserProfile?: (profile: UserProfile) => void;
 }
 
 export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   onBackToHome,
   onTabPress,
+  isCeo = false,
+  currentUser,
+  onRefreshUserProfile,
 }) => {
   const insets = useSafeAreaInsets();
+  const permissions = useMemo(
+    () => getEffectiveAdminPermissions(currentUser),
+    [currentUser]
+  );
+
+  const visibleTabs = useMemo<AdminTab[]>(() => {
+    const list: AdminTab[] = [];
+    if (permissions.manageUploads) list.push('upload_requests');
+    if (permissions.manageDeletes) list.push('delete_requests');
+    if (permissions.manageTags) list.push('suggested_tags');
+    if (permissions.manageReports) list.push('reports');
+    return list;
+  }, [permissions]);
+
+  const visibleTabsRef = useRef<AdminTab[]>(visibleTabs);
+  visibleTabsRef.current = visibleTabs;
 
   // Active Tab & TabsPicker State
   const [activeTab, setActiveTab] = useState<AdminTab>('delete_requests');
@@ -77,7 +97,6 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const segmentsWidthRef = useRef(0);
 
   // Data states
-  const [stats, setStats] = useState<AdminStats | null>(null);
   const [deleteRequests, setDeleteRequests] = useState<AdminDeleteRequest[]>([]);
   const [suggestedTags, setSuggestedTags] = useState<AdminSuggestedTag[]>([]);
   const [reports, setReports] = useState<AdminReport[]>([]);
@@ -119,10 +138,14 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [customRejectNote, setCustomRejectNote] = useState('');
   const [isRejectingMeme, setIsRejectingMeme] = useState(false);
 
+  // CEO: Create Admin & Manage Admin Permissions Modals
+  const [createAdminModalVisible, setCreateAdminModalVisible] = useState(false);
+  const [manageAdminsModalVisible, setManageAdminsModalVisible] = useState(false);
+
   // Tabs navigation
   const switchTab = useCallback(
     (nextTab: AdminTab) => {
-      const targetIdx = TAB_ORDER.indexOf(nextTab);
+      const targetIdx = visibleTabsRef.current.indexOf(nextTab);
       if (targetIdx === -1) return;
       activeTabRef.current = nextTab;
       touchDownTabRef.current = nextTab;
@@ -138,6 +161,16 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     [tabAnim]
   );
 
+  useEffect(() => {
+    if (visibleTabs.length === 0) return;
+    const currentIdx = visibleTabs.indexOf(activeTab);
+    if (currentIdx === -1) {
+      switchTab(visibleTabs[0]);
+    } else {
+      tabAnim.setValue(currentIdx);
+    }
+  }, [visibleTabs, activeTab, switchTab, tabAnim]);
+
   // PanResponder matching ProfileScreen exactly
   const pickerPanResponder = useMemo(
     () =>
@@ -145,17 +178,20 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_, gestureState) =>
+          visibleTabsRef.current.length > 1 &&
           Math.abs(gestureState.dx) > 7 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+          visibleTabsRef.current.length > 1 &&
           Math.abs(gestureState.dx) > 7 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderTerminationRequest: () => false,
         onShouldBlockNativeResponder: () => true,
         onPanResponderGrant: () => {
           setPageScrollEnabled(false);
+          const tabs = visibleTabsRef.current;
           const startTab = touchDownTabRef.current || activeTabRef.current;
-          const startIdx = TAB_ORDER.indexOf(startTab);
+          const startIdx = tabs.indexOf(startTab);
           dragStartIdxRef.current = startIdx >= 0 ? startIdx : 0;
           tabAnim.stopAnimation();
           tabAnim.setValue(dragStartIdxRef.current);
@@ -165,24 +201,30 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           }
         },
         onPanResponderMove: (_, gestureState) => {
+          const tabs = visibleTabsRef.current;
+          if (tabs.length <= 1) return;
           const totalW = segmentsWidthRef.current || 320;
-          const segW = totalW / 4;
+          const segW = totalW / tabs.length;
           const currentIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const clampedIdx = Math.max(0, Math.min(3, currentIdx));
+          const clampedIdx = Math.max(0, Math.min(tabs.length - 1, currentIdx));
           tabAnim.setValue(clampedIdx);
         },
         onPanResponderRelease: (_, gestureState) => {
           setPageScrollEnabled(true);
+          const tabs = visibleTabsRef.current;
+          if (tabs.length === 0) return;
           const totalW = segmentsWidthRef.current || 320;
-          const segW = totalW / 4;
+          const segW = totalW / tabs.length;
           const rawIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const snappedIdx = Math.round(Math.max(0, Math.min(3, rawIdx)));
-          switchTab(TAB_ORDER[snappedIdx]);
+          const snappedIdx = Math.round(Math.max(0, Math.min(tabs.length - 1, rawIdx)));
+          switchTab(tabs[snappedIdx]);
         },
         onPanResponderTerminate: () => {
           setPageScrollEnabled(true);
-          const currentIdx = TAB_ORDER.indexOf(activeTabRef.current);
-          switchTab(TAB_ORDER[currentIdx >= 0 ? currentIdx : 0]);
+          const tabs = visibleTabsRef.current;
+          if (tabs.length === 0) return;
+          const currentIdx = tabs.indexOf(activeTabRef.current);
+          switchTab(tabs[currentIdx >= 0 ? currentIdx : 0]);
         },
       }),
     [switchTab, tabAnim]
@@ -191,15 +233,19 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   // Load Data
   const loadAdminData = useCallback(async () => {
     try {
-      const [statsData, pendingData, deleteData, tagsData, reportsData] = await Promise.all([
-        adminApi.getStats().catch(() => null),
-        adminApi.getPendingMemes().catch(() => []),
-        adminApi.getDeleteRequests('PENDING').catch(() => []),
-        adminApi.getSuggestedTags('PENDING').catch(() => []),
-        adminApi.getReports('PENDING').catch(() => []),
+      const freshProfile = await usersApi.getProfile().catch(() => null);
+      if (freshProfile && onRefreshUserProfile) {
+        onRefreshUserProfile(freshProfile);
+      }
+      const effectivePerms = getEffectiveAdminPermissions(freshProfile || currentUser);
+
+      const [pendingData, deleteData, tagsData, reportsData] = await Promise.all([
+        effectivePerms.manageUploads ? adminApi.getPendingMemes().catch(() => []) : Promise.resolve([]),
+        effectivePerms.manageDeletes ? adminApi.getDeleteRequests('PENDING').catch(() => []) : Promise.resolve([]),
+        effectivePerms.manageTags ? adminApi.getSuggestedTags('PENDING').catch(() => []) : Promise.resolve([]),
+        effectivePerms.manageReports ? adminApi.getReports('PENDING').catch(() => []) : Promise.resolve([]),
       ]);
 
-      if (statsData) setStats(statsData);
       const formattedPending: AdminPendingMeme[] = (pendingData || []).map((item) => {
         let formattedDate = item.submittedAt;
         if (item.submittedAt && !Number.isNaN(Date.parse(item.submittedAt))) {
@@ -226,7 +272,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [currentUser, onRefreshUserProfile]);
 
   useEffect(() => {
     loadAdminData();
@@ -595,9 +641,25 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           </Pressable>
 
           <View style={styles.headerTitleGroup}>
-            <View style={styles.shieldPill}>
-              <ShieldAlert size={14} color="#FFFFFF" strokeWidth={3} />
-              <Text style={styles.shieldPillText}>MODERASYON</Text>
+            <View
+              style={[
+                styles.shieldPill,
+                isCeo && { backgroundColor: CARTOON_COLORS.yellow },
+              ]}
+            >
+              <ShieldAlert
+                size={14}
+                color={isCeo ? '#000000' : '#FFFFFF'}
+                strokeWidth={3}
+              />
+              <Text
+                style={[
+                  styles.shieldPillText,
+                  isCeo && { color: '#000000' },
+                ]}
+              >
+                {isCeo ? 'CEO • MODERASYON' : 'MODERASYON'}
+              </Text>
             </View>
             <Text style={styles.headerTitle}>Meme Yönetimi</Text>
           </View>
@@ -605,208 +667,155 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           <View style={{ width: 40 }} />
         </View>
 
-        {/* Stats Summary Bar */}
-        <View style={styles.statsBarWrapper}>
-          <CartoonCard
-            borderRadius={20}
-            shadowOffset={3}
-            bgColor="#FFFFFF"
-            style={styles.statsCard}
-            contentStyle={styles.statsCardInner}
-          >
-            <View style={styles.statItem}>
-              <Text style={styles.statCount}>
-                {stats?.pendingQueues?.uploadRequests ?? pendingUploads.length}
-              </Text>
-              <Text style={styles.statLabel}>Ekleme</Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statCount}>
-                {stats?.pendingQueues?.deleteRequests ?? deleteRequests.length}
-              </Text>
-              <Text style={styles.statLabel}>Silme</Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statCount}>
-                {stats?.pendingQueues?.suggestedTags ?? suggestedTags.length}
-              </Text>
-              <Text style={styles.statLabel}>Etiket</Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statCount}>
-                {stats?.pendingQueues?.reports ?? reports.length}
-              </Text>
-              <Text style={styles.statLabel}>Rapor</Text>
-            </View>
-          </CartoonCard>
-        </View>
-
-        {/* SwiftUI TabsPickerStyle Track */}
-        <View style={styles.tabsPickerTrack}>
-          <View
-            style={styles.tabsSegmentsRow}
-            onLayout={(e) => {
-              const w = e.nativeEvent.layout.width;
-              if (w > 0) {
-                setSegmentsWidth(w);
-                segmentsWidthRef.current = w;
-              }
-            }}
-            {...pickerPanResponder.panHandlers}
-          >
-            {segmentsWidth > 0 && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.tabsPickerActiveThumb,
-                  {
-                    width: segmentsWidth / 4,
-                    backgroundColor:
-                      activeTab === 'upload_requests'
-                        ? CARTOON_COLORS.green
-                        : activeTab === 'delete_requests'
-                        ? '#F87171'
-                        : activeTab === 'suggested_tags'
-                        ? CARTOON_COLORS.cyan
-                        : CARTOON_COLORS.yellow,
-                    transform: [
-                      {
-                        translateX: tabAnim.interpolate({
-                          inputRange: [0, 1, 2, 3],
-                          outputRange: [
-                            0,
-                            segmentsWidth / 4,
-                            (segmentsWidth / 4) * 2,
-                            (segmentsWidth / 4) * 3,
-                          ],
-                          extrapolate: 'clamp',
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              />
-            )}
-
-            {/* Tab 1: Meme Ekleme */}
-            <Pressable
-              onPress={() => switchTab('upload_requests')}
-              onPressIn={() => {
-                touchDownTabRef.current = 'upload_requests';
-              }}
-              style={styles.tabsPickerSegment}
-            >
-              <Text
-                style={[
-                  styles.tabsPickerCountText,
-                  activeTab === 'upload_requests' && styles.tabsPickerCountActive,
-                ]}
-                numberOfLines={1}
-              >
-                {pendingUploads.length}
-              </Text>
-              <Text
-                style={[
-                  styles.tabsPickerLabelText,
-                  activeTab === 'upload_requests' && styles.tabsPickerLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                Ekleme
-              </Text>
-            </Pressable>
-
-            {/* Tab 2: Meme Silme */}
-            <Pressable
-              onPress={() => switchTab('delete_requests')}
-              onPressIn={() => {
-                touchDownTabRef.current = 'delete_requests';
-              }}
-              style={styles.tabsPickerSegment}
-            >
-              <Text
-                style={[
-                  styles.tabsPickerCountText,
-                  activeTab === 'delete_requests' && styles.tabsPickerCountActive,
-                ]}
-                numberOfLines={1}
-              >
-                {deleteRequests.length}
-              </Text>
-              <Text
-                style={[
-                  styles.tabsPickerLabelText,
-                  activeTab === 'delete_requests' && styles.tabsPickerLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                Silme
-              </Text>
-            </Pressable>
-
-            {/* Tab 3: Etiket Ekleme */}
-            <Pressable
-              onPress={() => switchTab('suggested_tags')}
-              onPressIn={() => {
-                touchDownTabRef.current = 'suggested_tags';
-              }}
-              style={styles.tabsPickerSegment}
-            >
-              <Text
-                style={[
-                  styles.tabsPickerCountText,
-                  activeTab === 'suggested_tags' && styles.tabsPickerCountActive,
-                ]}
-                numberOfLines={1}
-              >
-                {suggestedTags.length}
-              </Text>
-              <Text
-                style={[
-                  styles.tabsPickerLabelText,
-                  activeTab === 'suggested_tags' && styles.tabsPickerLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                Etiket
-              </Text>
-            </Pressable>
-
-            {/* Tab 4: Meme Raporları */}
-            <Pressable
-              onPress={() => switchTab('reports')}
-              onPressIn={() => {
-                touchDownTabRef.current = 'reports';
-              }}
-              style={styles.tabsPickerSegment}
-            >
-              <Text
-                style={[
-                  styles.tabsPickerCountText,
-                  activeTab === 'reports' && styles.tabsPickerCountActive,
-                ]}
-                numberOfLines={1}
-              >
-                {reports.length}
-              </Text>
-              <Text
-                style={[
-                  styles.tabsPickerLabelText,
-                  activeTab === 'reports' && styles.tabsPickerLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                Rapor
-              </Text>
-            </Pressable>
+        {isCeo && (
+          <View style={styles.ceoActionWrapper}>
+            <CartoonButton
+              label="Admin Oluştur"
+              onPress={() => setCreateAdminModalVisible(true)}
+              bgColor={CARTOON_COLORS.yellow}
+              icon={<UserPlus size={15} color="#000000" strokeWidth={2.8} />}
+              borderRadius={16}
+              shadowSize={3}
+              style={{ flex: 1 }}
+              faceStyle={{ width: '100%', height: 42, paddingVertical: 0, paddingHorizontal: 8 }}
+              textStyle={{ ...CARTOON_FONTS.extraBold, fontSize: 12.5 }}
+            />
+            <CartoonButton
+              label="Admin Yetkileri"
+              onPress={() => setManageAdminsModalVisible(true)}
+              bgColor={CARTOON_COLORS.cyan}
+              icon={<ShieldCheck size={15} color="#000000" strokeWidth={2.8} />}
+              borderRadius={16}
+              shadowSize={3}
+              style={{ flex: 1 }}
+              faceStyle={{ width: '100%', height: 42, paddingVertical: 0, paddingHorizontal: 8 }}
+              textStyle={{ ...CARTOON_FONTS.extraBold, fontSize: 12.5 }}
+            />
           </View>
-        </View>
+        )}
+
+        {visibleTabs.length === 0 ? (
+          <View style={styles.statsBarWrapper}>
+            <CartoonCard
+              borderRadius={20}
+              shadowOffset={4}
+              bgColor="#FFFFFF"
+              style={styles.statsCard}
+              contentStyle={{ padding: 22, alignItems: 'center' }}
+            >
+              <Text style={{ fontSize: 30, marginBottom: 8 }}>🔒</Text>
+              <Text style={{ ...CARTOON_FONTS.extraBold, fontSize: 16, color: '#000000', textAlign: 'center' }}>
+                Aktif Moderasyon Yetkiniz Bulunmuyor
+              </Text>
+              <Text style={{ ...CARTOON_FONTS.semiBold, fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6 }}>
+                CEO hesabından size moderasyon yetkisi tanımlandığında ilgili sekmeler burada görünecektir.
+              </Text>
+            </CartoonCard>
+          </View>
+        ) : (
+          <>
+            {/* SwiftUI TabsPickerStyle Track */}
+            <View style={styles.tabsPickerTrack}>
+              <View
+                style={styles.tabsSegmentsRow}
+                onLayout={(e) => {
+                  const w = e.nativeEvent.layout.width;
+                  if (w > 0) {
+                    setSegmentsWidth(w);
+                    segmentsWidthRef.current = w;
+                  }
+                }}
+                {...pickerPanResponder.panHandlers}
+              >
+                {segmentsWidth > 0 && (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.tabsPickerActiveThumb,
+                      {
+                        width: segmentsWidth / visibleTabs.length,
+                        backgroundColor:
+                          activeTab === 'upload_requests'
+                            ? CARTOON_COLORS.green
+                            : activeTab === 'delete_requests'
+                            ? '#F87171'
+                            : activeTab === 'suggested_tags'
+                            ? CARTOON_COLORS.cyan
+                            : CARTOON_COLORS.yellow,
+                        transform: [
+                          {
+                            translateX:
+                              visibleTabs.length <= 1
+                                ? 0
+                                : tabAnim.interpolate({
+                                    inputRange: visibleTabs.map((_, i) => i),
+                                    outputRange: visibleTabs.map(
+                                      (_, i) => (segmentsWidth / visibleTabs.length) * i
+                                    ),
+                                    extrapolate: 'clamp',
+                                  }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                )}
+
+                {visibleTabs.map((tabKey) => {
+                  const count =
+                    tabKey === 'upload_requests'
+                      ? pendingUploads.length
+                      : tabKey === 'delete_requests'
+                      ? deleteRequests.length
+                      : tabKey === 'suggested_tags'
+                      ? suggestedTags.length
+                      : reports.length;
+                  const label =
+                    tabKey === 'upload_requests'
+                      ? 'Ekleme'
+                      : tabKey === 'delete_requests'
+                      ? 'Silme'
+                      : tabKey === 'suggested_tags'
+                      ? 'Etiket'
+                      : 'Rapor';
+                  const isActive = activeTab === tabKey;
+                  return (
+                    <Pressable
+                      key={`tab-${tabKey}`}
+                      onPress={() => switchTab(tabKey)}
+                      onPressIn={() => {
+                        touchDownTabRef.current = tabKey;
+                      }}
+                      style={styles.tabsPickerSegment}
+                    >
+                      <Text
+                        style={[
+                          styles.tabsPickerCountText,
+                          isActive && styles.tabsPickerCountActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {count}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.tabsPickerLabelText,
+                          isActive && styles.tabsPickerLabelActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </>
+        )}
 
         {/* Loading Indicator */}
-        {isLoading && (
+        {isLoading && visibleTabs.length > 0 && (
           <View style={styles.centerLoading}>
             <ActivityIndicator size="large" color={CARTOON_COLORS.orange} />
             <Text style={styles.loadingText}>Yönetim kuyrukları yükleniyor...</Text>
@@ -814,7 +823,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         )}
 
         {/* TAB 1: MEME EKLEME İSTEKLERİ YÖNETİMİ */}
-        {!isLoading && activeTab === 'upload_requests' && (
+        {!isLoading && permissions.manageUploads && activeTab === 'upload_requests' && (
           <AdminUploadRequestsTab
             items={pendingUploads}
             actionInProgressId={actionInProgressId}
@@ -826,7 +835,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         )}
 
         {/* TAB 2: MEME SİLME TALEPLERİ YÖNETİMİ */}
-        {!isLoading && activeTab === 'delete_requests' && (
+        {!isLoading && permissions.manageDeletes && activeTab === 'delete_requests' && (
           <AdminDeleteRequestsTab
             items={deleteRequests}
             actionInProgressId={actionInProgressId}
@@ -837,7 +846,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         )}
 
         {/* TAB 3: ETİKET EKLEME TALEPLERİ YÖNETİMİ */}
-        {!isLoading && activeTab === 'suggested_tags' && (
+        {!isLoading && permissions.manageTags && activeTab === 'suggested_tags' && (
           <AdminSuggestedTagsTab
             items={suggestedTags}
             actionInProgressId={actionInProgressId}
@@ -848,7 +857,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         )}
 
         {/* TAB 4: MEME RAPORLARI YÖNETİMİ */}
-        {!isLoading && activeTab === 'reports' && (
+        {!isLoading && permissions.manageReports && activeTab === 'reports' && (
           <AdminReportsTab
             items={reports}
             actionInProgressId={actionInProgressId}
@@ -940,6 +949,27 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         onClose={() => setRejectMemeTarget(null)}
       />
 
+      {/* CEO: CREATE ADMIN ACCOUNT & MANAGE PERMISSIONS MODALS */}
+      {isCeo && (
+        <>
+          <AdminCreateAdminModal
+            visible={createAdminModalVisible}
+            onCreated={(created) => {
+              setCreateAdminModalVisible(false);
+              Alert.alert(
+                'Admin Hesabı Oluşturuldu 👑',
+                `${created.fullName} (@${created.username}) sisteme admin olarak eklendi.`
+              );
+            }}
+            onClose={() => setCreateAdminModalVisible(false)}
+          />
+          <CeoManageAdminsModal
+            visible={manageAdminsModalVisible}
+            onClose={() => setManageAdminsModalVisible(false)}
+          />
+        </>
+      )}
+
       {/* Floating Bottom Nav Bar */}
       <BottomNavBar
         activeTab="admin_manage"
@@ -1009,35 +1039,15 @@ const styles = StyleSheet.create({
     maxWidth: 366,
     marginBottom: 14,
   },
+  ceoActionWrapper: {
+    width: '100%',
+    maxWidth: 366,
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
   statsCard: {
     width: '100%',
-  },
-  statsCardInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-  },
-  statItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  statDivider: {
-    width: 2,
-    height: 24,
-    backgroundColor: '#000000',
-  },
-  statCount: {
-    fontSize: 17,
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
-  },
-  statLabel: {
-    fontSize: 11,
-    ...CARTOON_FONTS.semiBold,
-    color: '#475569',
-    marginTop: 1,
   },
   tabsPickerTrack: {
     width: '100%',

@@ -35,6 +35,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         avatarEmoji: true,
         avatarBg: true,
         role: true,
+        adminPermissions: true,
         notificationsEnabled: true,
         isActive: true,
         createdAt: true,

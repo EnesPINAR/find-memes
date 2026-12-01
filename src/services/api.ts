@@ -419,6 +419,32 @@ async function uploadFormData<T>(endpoint: string, formData: FormData): Promise<
 
 // ==================== AUTH API ====================
 
+export interface AdminPermissions {
+  manageUploads: boolean;
+  manageDeletes: boolean;
+  manageTags: boolean;
+  manageReports: boolean;
+}
+
+export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {
+  manageUploads: true,
+  manageDeletes: true,
+  manageTags: true,
+  manageReports: true,
+};
+
+export interface AdminAccountSummary {
+  id: string;
+  email: string;
+  username: string;
+  fullName: string;
+  avatarEmoji?: string;
+  avatarBg?: string;
+  role: string;
+  adminPermissions: AdminPermissions;
+  createdAt: string;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -427,7 +453,8 @@ export interface UserProfile {
   bio?: string;
   avatarEmoji?: string;
   avatarBg?: string;
-  role?: string;
+  role?: 'USER' | 'ADMIN' | 'CEO' | string;
+  adminPermissions?: AdminPermissions | null;
   notificationsEnabled?: boolean;
   stats?: {
     uploadedCount: number;
@@ -435,6 +462,42 @@ export interface UserProfile {
     savedCount: number;
   };
 }
+
+export const isAdminOrCeo = (role?: string | null): boolean =>
+  role === 'ADMIN' || role === 'CEO';
+
+export const isCeoRole = (role?: string | null): boolean => role === 'CEO';
+
+export const getEffectiveAdminPermissions = (
+  user?: Pick<UserProfile, 'role' | 'adminPermissions'> | null,
+): AdminPermissions => {
+  if (!user) {
+    return {
+      manageUploads: false,
+      manageDeletes: false,
+      manageTags: false,
+      manageReports: false,
+    };
+  }
+  if (user.role === 'CEO') {
+    return { ...DEFAULT_ADMIN_PERMISSIONS };
+  }
+  if (user.role !== 'ADMIN') {
+    return {
+      manageUploads: false,
+      manageDeletes: false,
+      manageTags: false,
+      manageReports: false,
+    };
+  }
+  const raw = user.adminPermissions;
+  return {
+    manageUploads: raw?.manageUploads ?? true,
+    manageDeletes: raw?.manageDeletes ?? true,
+    manageTags: raw?.manageTags ?? true,
+    manageReports: raw?.manageReports ?? true,
+  };
+};
 
 export interface AuthResponse {
   user: UserProfile;
@@ -857,6 +920,34 @@ export const adminApi = {
     return request<{ id: string; title: string }>(`/api/admin/memes/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  },
+
+  async getAdminAccounts(): Promise<AdminAccountSummary[]> {
+    return request<AdminAccountSummary[]>('/api/admin/admins');
+  },
+
+  async createAdminAccount(data: {
+    email: string;
+    username: string;
+    password: string;
+    fullName: string;
+    avatarEmoji?: string;
+    avatarBg?: string;
+  }): Promise<AdminAccountSummary> {
+    return request<AdminAccountSummary>('/api/admin/admins', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateAdminPermissions(
+    adminId: string,
+    permissions: Partial<AdminPermissions>,
+  ): Promise<AdminAccountSummary> {
+    return request<AdminAccountSummary>(`/api/admin/admins/${adminId}/permissions`, {
+      method: 'PATCH',
+      body: JSON.stringify(permissions),
     });
   },
 

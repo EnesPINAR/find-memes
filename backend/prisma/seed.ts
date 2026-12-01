@@ -119,6 +119,23 @@ async function main() {
   });
   console.log(`✅ Admin oluşturuldu: ${admin.email}`);
 
+  // 1b. Create or update CEO
+  const ceo = await prisma.user.upsert({
+    where: { email: 'ceo@memeinibul.com' },
+    update: {},
+    create: {
+      email: 'ceo@memeinibul.com',
+      username: 'ceo',
+      passwordHash: adminPasswordHash,
+      fullName: "Meme'ini Bul CEO",
+      bio: 'Kurucu & Genel Yönetici 👑',
+      avatarEmoji: '👑',
+      avatarBg: '#FFE600',
+      role: Role.CEO,
+    },
+  });
+  console.log(`✅ CEO oluşturuldu: ${ceo.email}`);
+
   // 2. Create demo user 'enes'
   const userEnes = await prisma.user.upsert({
     where: { email: 'enes@memeinibul.com' },

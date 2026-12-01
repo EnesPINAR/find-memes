@@ -41,6 +41,8 @@
   },
   "scripts": {
     "start": "expo start",
+    "dev": "node scripts/start-dev.mjs",
+    "dev:tunnel": "node scripts/start-dev.mjs --tunnel",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",

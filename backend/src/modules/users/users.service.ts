@@ -13,6 +13,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 import { MemeStatus, ReportStatus, RequestStatus, Role } from '@prisma/client';
+import { resolveAdminPermissions } from '../../common/constants/admin-permissions';
 
 @Injectable()
 export class UsersService {
@@ -33,6 +34,7 @@ export class UsersService {
         avatarEmoji: true,
         avatarBg: true,
         role: true,
+        adminPermissions: true,
         notificationsEnabled: true,
         createdAt: true,
         _count: {
@@ -51,6 +53,7 @@ export class UsersService {
 
     return {
       ...user,
+      adminPermissions: resolveAdminPermissions(user.role, user.adminPermissions),
       stats: {
         uploadedCount: user._count.memes,
         starredCount: user._count.ratings,
@@ -82,11 +85,13 @@ export class UsersService {
       where: { id: userId },
       data: {
         ...(normalizedUsername ? { username: normalizedUsername } : {}),
-        fullName: dto.fullName?.trim(),
-        bio: dto.bio?.trim(),
-        avatarEmoji: dto.avatarEmoji,
-        avatarBg: dto.avatarBg,
-        notificationsEnabled: dto.notificationsEnabled,
+        ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+        ...(dto.bio !== undefined ? { bio: dto.bio.trim() } : {}),
+        ...(dto.avatarEmoji !== undefined ? { avatarEmoji: dto.avatarEmoji } : {}),
+        ...(dto.avatarBg !== undefined ? { avatarBg: dto.avatarBg } : {}),
+        ...(dto.notificationsEnabled !== undefined
+          ? { notificationsEnabled: dto.notificationsEnabled }
+          : {}),
       },
       select: {
         id: true,
@@ -97,11 +102,18 @@ export class UsersService {
         avatarEmoji: true,
         avatarBg: true,
         role: true,
+        adminPermissions: true,
         notificationsEnabled: true,
       },
     });
 
-    return updated;
+    return {
+      ...updated,
+      adminPermissions: resolveAdminPermissions(
+        updated.role,
+        updated.adminPermissions,
+      ),
+    };
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
@@ -274,7 +286,7 @@ export class UsersService {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
 
-    if (user.role === Role.ADMIN) {
+    if (user.role === Role.ADMIN || user.role === Role.CEO) {
       throw new ForbiddenException('Yönetici hesapları silinemez');
     }
 

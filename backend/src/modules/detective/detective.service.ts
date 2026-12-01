@@ -76,7 +76,12 @@ export class DetectiveService {
         userId: s.userId,
         userName: s.user?.username || s.user?.fullName || 'Yardımsever Üye',
         userAvatar: s.user?.avatarEmoji || '💡',
-        userBadge: s.user?.role === Role.ADMIN ? 'Moderatör' : 'Meme Arayıcısı',
+        userBadge:
+          s.user?.role === Role.CEO
+            ? 'CEO'
+            : s.user?.role === Role.ADMIN
+            ? 'Moderatör'
+            : 'Meme Arayıcısı',
         memeUrl: s.memeUrl,
         memeTitle: s.memeTitle || 'Önerilen Meme',
         comment: s.comment || '',
@@ -178,7 +183,12 @@ export class DetectiveService {
       userId: sug.userId,
       userName: sug.user?.username || sug.user?.fullName || 'Yardımsever Üye',
       userAvatar: sug.user?.avatarEmoji || '💡',
-      userBadge: sug.user?.role === Role.ADMIN ? 'Moderatör' : 'Meme Arayıcısı',
+      userBadge:
+        sug.user?.role === Role.CEO
+          ? 'CEO'
+          : sug.user?.role === Role.ADMIN
+          ? 'Moderatör'
+          : 'Meme Arayıcısı',
       memeUrl: sug.memeUrl,
       memeTitle: sug.memeTitle || 'Önerilen Meme',
       comment: sug.comment || '',
@@ -202,7 +212,7 @@ export class DetectiveService {
       throw new NotFoundException('İstek bulunamadı');
     }
 
-    if (request.userId !== userId && userRole !== Role.ADMIN) {
+    if (request.userId !== userId && userRole !== Role.ADMIN && userRole !== Role.CEO) {
       throw new ForbiddenException('Yalnızca istek sahibi veya yönetici çözüm seçebilir');
     }
 
@@ -258,7 +268,7 @@ export class DetectiveService {
       throw new NotFoundException('İstek bulunamadı');
     }
 
-    if (request.userId !== userId && userRole !== Role.ADMIN) {
+    if (request.userId !== userId && userRole !== Role.ADMIN && userRole !== Role.CEO) {
       throw new ForbiddenException('Yalnızca istek sahibi veya yönetici çözümü kaldırabilir');
     }
 

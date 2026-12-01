@@ -6,6 +6,7 @@ import {
   Param,
   Body,
   Query,
+  Req,
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
@@ -17,15 +18,19 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
+import { CreateAdminDto } from './dto/create-admin.dto';
+import { UpdateAdminPermissionsDto } from './dto/update-admin-permissions.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { AdminPermissionGuard } from '../../common/guards/admin-permission.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { RequireAdminPermission } from '../../common/decorators/admin-permission.decorator';
 import { Role, RequestStatus, ReportStatus } from '@prisma/client';
 
 @ApiTags('Admin')
 @Controller('api/admin')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN)
+@UseGuards(JwtAuthGuard, RolesGuard, AdminPermissionGuard)
+@Roles(Role.ADMIN, Role.CEO)
 @ApiBearerAuth()
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
@@ -33,20 +38,21 @@ export class AdminController {
   @Get('stats')
   @ApiOperation({ summary: 'Admin genel istatistikleri ve kuyruk sayıları' })
   @ApiResponse({ status: 200, description: 'İstatistikler' })
-  async getStats() {
-    return this.adminService.getStats();
+  async getStats(@Req() req: any) {
+    return this.adminService.getStats(req.user.role, req.user.adminPermissions);
   }
 
   @Get('history')
   @ApiOperation({ summary: 'Admin işlem geçmişi (onaylanan, silinen, eklenen etiketler, raporlar)' })
   @ApiResponse({ status: 200, description: 'İşlem geçmişi' })
-  async getHistory() {
-    return this.adminService.getHistory();
+  async getHistory(@Req() req: any) {
+    return this.adminService.getHistory(req.user.role, req.user.adminPermissions);
   }
 
   // ==================== PENDING MEMES (UPLOAD REQUESTS) ====================
 
   @Get('pending-memes')
+  @RequireAdminPermission('manageUploads')
   @ApiOperation({ summary: 'Onay bekleyen meme yüklemelerini listele' })
   @ApiResponse({ status: 200, description: 'Onay bekleyen memeler' })
   async getPendingMemes() {
@@ -54,6 +60,7 @@ export class AdminController {
   }
 
   @Post('pending-memes/:id/approve')
+  @RequireAdminPermission('manageUploads')
   @ApiOperation({ summary: 'Yüklenen memeyi onayla ve yayına al' })
   @ApiResponse({ status: 200, description: 'Meme onaylandı ve yayına alındı' })
   async approvePendingMeme(
@@ -64,6 +71,7 @@ export class AdminController {
   }
 
   @Post('pending-memes/:id/reject')
+  @RequireAdminPermission('manageUploads')
   @ApiOperation({ summary: 'Yüklenen memeyi reddet' })
   @ApiResponse({ status: 200, description: 'Meme reddedildi' })
   async rejectPendingMeme(
@@ -76,6 +84,7 @@ export class AdminController {
   // ==================== DELETE REQUESTS ====================
 
   @Get('delete-requests')
+  @RequireAdminPermission('manageDeletes')
   @ApiOperation({ summary: 'Silme talepleri onay kuyruğunu listele' })
   @ApiQuery({ name: 'status', enum: RequestStatus, required: false })
   async getDeleteRequests(@Query('status') status?: RequestStatus) {
@@ -83,6 +92,7 @@ export class AdminController {
   }
 
   @Post('delete-requests/:id/approve')
+  @RequireAdminPermission('manageDeletes')
   @ApiOperation({
     summary: 'Meme silme talebini onayla (Meme DELETED olur, medya depolamadan silinir)',
   })
@@ -92,6 +102,7 @@ export class AdminController {
   }
 
   @Post('delete-requests/:id/reject')
+  @RequireAdminPermission('manageDeletes')
   @ApiOperation({
     summary: 'Meme silme talebini reddet (Meme tekrar ACTIVE olur)',
   })
@@ -106,6 +117,7 @@ export class AdminController {
   // ==================== SUGGESTED TAGS ====================
 
   @Get('suggested-tags')
+  @RequireAdminPermission('manageTags')
   @ApiOperation({ summary: 'Önerilen etiketler onay kuyruğunu listele' })
   @ApiQuery({ name: 'status', enum: RequestStatus, required: false })
   async getSuggestedTags(@Query('status') status?: RequestStatus) {
@@ -113,6 +125,7 @@ export class AdminController {
   }
 
   @Post('suggested-tags/:id/approve')
+  @RequireAdminPermission('manageTags')
   @ApiOperation({
     summary: 'Önerilen etiketi onayla (Tag oluşturulur ve meme ile ilişkilendirilir)',
   })
@@ -122,6 +135,7 @@ export class AdminController {
   }
 
   @Post('suggested-tags/:id/reject')
+  @RequireAdminPermission('manageTags')
   @ApiOperation({ summary: 'Önerilen etiketi reddet' })
   @ApiResponse({ status: 200, description: 'Etiket reddedildi' })
   async rejectSuggestedTag(@Param('id', ParseUUIDPipe) id: string) {
@@ -131,6 +145,7 @@ export class AdminController {
   // ==================== REPORTS ====================
 
   @Get('reports')
+  @RequireAdminPermission('manageReports')
   @ApiOperation({ summary: 'Kullanıcı şikayetlerini listele' })
   @ApiQuery({ name: 'status', enum: ReportStatus, required: false })
   async getReports(@Query('status') status?: ReportStatus) {
@@ -138,6 +153,7 @@ export class AdminController {
   }
 
   @Patch('reports/:id/status')
+  @RequireAdminPermission('manageReports')
   @ApiOperation({ summary: 'Şikayet durumunu güncelle (RESOLVED, DISMISSED)' })
   @ApiResponse({ status: 200, description: 'Şikayet durumu güncellendi' })
   async updateReportStatus(
@@ -151,6 +167,7 @@ export class AdminController {
   // ==================== EDIT MEME ====================
 
   @Patch('memes/:id')
+  @RequireAdminPermission('manageUploads', 'manageReports')
   @ApiOperation({ summary: 'Admin meme başlık ve etiketlerini düzenle' })
   @ApiResponse({ status: 200, description: 'Meme güncellendi' })
   async updateMeme(
@@ -158,5 +175,34 @@ export class AdminController {
     @Body() dto: { title?: string; tags?: string[] },
   ) {
     return this.adminService.updateMeme(id, dto);
+  }
+
+  // ==================== CEO: ADMIN ACCOUNT MANAGEMENT ====================
+
+  @Get('admins')
+  @Roles(Role.CEO)
+  @ApiOperation({ summary: 'Yönetici (Admin & CEO) hesaplarını listele (Sadece CEO)' })
+  @ApiResponse({ status: 200, description: 'Yönetici hesap listesi' })
+  async getAdminAccounts() {
+    return this.adminService.getAdminAccounts();
+  }
+
+  @Post('admins')
+  @Roles(Role.CEO)
+  @ApiOperation({ summary: 'Yeni Admin hesabı oluştur (Sadece CEO)' })
+  @ApiResponse({ status: 201, description: 'Yeni admin hesabı oluşturuldu' })
+  async createAdminAccount(@Body() dto: CreateAdminDto) {
+    return this.adminService.createAdminAccount(dto);
+  }
+
+  @Patch('admins/:id/permissions')
+  @Roles(Role.CEO)
+  @ApiOperation({ summary: 'Admin hesabının yetkilerini güncelle (Sadece CEO)' })
+  @ApiResponse({ status: 200, description: 'Admin yetkileri güncellendi' })
+  async updateAdminPermissions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateAdminPermissionsDto,
+  ) {
+    return this.adminService.updateAdminPermissions(id, dto);
   }
 }
