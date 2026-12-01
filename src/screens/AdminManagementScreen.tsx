@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
-  TextInput,
   StyleSheet,
   ScrollView,
   Pressable,
@@ -11,36 +10,27 @@ import {
   RefreshControl,
   Animated,
   PanResponder,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { Image as ExpoImage } from 'expo-image';
-import {
-  ShieldAlert,
-  Flag,
-  CheckCircle2,
-  Clock,
-  ArrowLeft,
-  Sparkles,
-  User,
-  MessageSquare,
-  Maximize2,
-  Edit3,
-  X,
-  Plus,
-  Play,
-} from 'lucide-react-native';
+import { ShieldAlert, ArrowLeft } from 'lucide-react-native';
 
 import {
   CartoonCard,
-  CartoonButton,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
+import { AdminUploadRequestsTab } from '../components/admin/AdminUploadRequestsTab';
+import { AdminDeleteRequestsTab } from '../components/admin/AdminDeleteRequestsTab';
+import { AdminSuggestedTagsTab } from '../components/admin/AdminSuggestedTagsTab';
+import { AdminReportsTab } from '../components/admin/AdminReportsTab';
+import { AdminFullscreenMediaModal } from '../components/admin/AdminFullscreenMediaModal';
+import { AdminEditMemeModal } from '../components/admin/AdminEditMemeModal';
+import {
+  AdminDismissReportModal,
+  DISMISS_REASON_OPTIONS,
+} from '../components/admin/AdminDismissReportModal';
 import {
   adminApi,
   AdminDeleteRequest,
@@ -50,7 +40,6 @@ import {
   AdminPendingMeme,
   resolveMediaUrl,
 } from '../services/api';
-import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 type AdminTab = 'upload_requests' | 'delete_requests' | 'suggested_tags' | 'reports';
 
@@ -65,14 +54,6 @@ interface AdminManagementScreenProps {
   onBackToHome: () => void;
   onTabPress: (tab: TabType) => void;
 }
-
-const DISMISS_REASON_OPTIONS = [
-  'Telif Hakkı İhlali Yok / Telif Bildirimi Geçersiz',
-  'Topluluk Kurallarını İhlal Etmiyor',
-  'Mizah / Parodi / İroni Kapsamında Kabul Edildi',
-  'Yetersiz / Asılsız Şikayet',
-  'Diğer (Özel Açıklama)',
-];
 
 export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   onBackToHome,
@@ -108,59 +89,6 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     title: string;
     isVideo?: boolean;
   } | null>(null);
-
-  const isVideoMedia = (url?: string, mediaType?: string) => {
-    if (mediaType && mediaType.toLowerCase() === 'video') return true;
-    if (!url) return false;
-    return Boolean(extractYouTubeVideoId(url)) || /\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(url);
-  };
-
-  const renderMediaThumbnail = (url: string, mediaType?: string, thumbnailUrl?: string | null) => {
-    const resolved = resolveMediaUrl(url);
-    const resolvedThumb = thumbnailUrl ? resolveMediaUrl(thumbnailUrl) : '';
-    if (isVideoMedia(resolved, mediaType)) {
-      const ytId = extractYouTubeVideoId(resolved);
-      const posterUri = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : resolvedThumb;
-      return (
-        <View style={[styles.thumbnail, { backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' }]}>
-          {posterUri ? (
-            <ExpoImage
-              source={{ uri: posterUri }}
-              style={styles.thumbnail}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={150}
-            />
-          ) : null}
-          <View
-            style={{
-              position: 'absolute',
-              width: 34,
-              height: 34,
-              borderRadius: 17,
-              backgroundColor: CARTOON_COLORS.yellow,
-              borderWidth: 2.5,
-              borderColor: '#000000',
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingLeft: 2,
-            }}
-          >
-            <Play size={16} color="#000000" fill={CARTOON_COLORS.yellow} strokeWidth={2.5} />
-          </View>
-        </View>
-      );
-    }
-    return (
-      <ExpoImage
-        source={{ uri: resolvedThumb || resolved }}
-        style={styles.thumbnail}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        transition={150}
-      />
-    );
-  };
 
   // Edit Upload Request State (Tab 1)
   const [editingUpload, setEditingUpload] = useState<AdminPendingMeme | null>(null);
@@ -625,21 +553,6 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     }
   };
 
-  const formatDate = (isoString?: string) => {
-    if (!isoString) return '';
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString('tr-TR', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return isoString;
-    }
-  };
-
   return (
     <View style={styles.safeArea}>
       <ScrollView
@@ -714,7 +627,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           </CartoonCard>
         </View>
 
-        {/* SwiftUI TabsPickerStyle Track (ProfileScreen ile 1:1 Aynı, Aydınlık Tasarım) */}
+        {/* SwiftUI TabsPickerStyle Track */}
         <View style={styles.tabsPickerTrack}>
           <View
             style={styles.tabsSegmentsRow}
@@ -885,840 +798,117 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
 
         {/* TAB 1: MEME EKLEME İSTEKLERİ YÖNETİMİ */}
         {!isLoading && activeTab === 'upload_requests' && (
-          <View style={styles.tabContentBlock}>
-            <View style={styles.infoBanner}>
-              <Sparkles size={20} color="#D97706" strokeWidth={2.4} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.infoBannerTitle}>Meme Ekleme Onay Sistemi</Text>
-                <Text style={styles.infoBannerSub}>
-                  Kullanıcıların yüklediği memeleri inceleyebilir, başlık ve etiketleri düzenleyip yayına alabilirsiniz.
-                </Text>
-              </View>
-            </View>
-
-            {pendingUploads.length === 0 ? (
-              <View style={styles.emptyState}>
-                <CheckCircle2 size={48} color="#10B981" strokeWidth={2.4} />
-                <Text style={styles.emptyTitle}>Tüm Ekleme İstekleri İncelendi!</Text>
-                <Text style={styles.emptySub}>Bekleyen yeni bir meme ekleme isteği bulunmuyor.</Text>
-              </View>
-            ) : (
-              pendingUploads.map((item) => (
-                <CartoonCard
-                  key={item.id}
-                  borderRadius={20}
-                  shadowOffset={4}
-                  bgColor="#FFFFFF"
-                  style={styles.cardItem}
-                  contentStyle={styles.cardInner}
-                >
-                  <View style={styles.cardRow}>
-                    <Pressable
-                      style={styles.thumbnailWrapper}
-                      onPress={() =>
-                        setFullscreenMedia({
-                          url: item.imageUrl,
-                          title: item.title,
-                          isVideo: isVideoMedia(item.imageUrl, item.mediaType),
-                        })
-                      }
-                    >
-                      {renderMediaThumbnail(item.imageUrl, item.mediaType, item.thumbnailUrl)}
-                      <View style={styles.zoomHintIcon}>
-                        <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
-                      </View>
-                    </Pressable>
-
-                    <View style={styles.cardDetails}>
-                      <Text style={styles.memeTitle}>{item.title}</Text>
-                      <View style={styles.metaRow}>
-                        <User size={13} color="#64748B" />
-                        <Text style={styles.metaText}>@{item.uploaderName}</Text>
-                        <Clock size={13} color="#64748B" style={{ marginLeft: 8 }} />
-                        <Text style={styles.metaText}>{item.submittedAt}</Text>
-                      </View>
-                      <View style={styles.tagsRow}>
-                        {item.tags.map((t) => (
-                          <View key={t} style={styles.tagPill}>
-                            <Text style={styles.tagPillText}>#{t}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* 3 Eşit Buton: Düzenle, Onayla, Reddet */}
-                  <View style={styles.actionButtonsRow}>
-                    {actionInProgressId === item.id ? (
-                      <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-                    ) : (
-                      <>
-                        <CartoonButton
-                          label="Düzenle ✏️"
-                          onPress={() => handleOpenEditUpload(item)}
-                          bgColor={CARTOON_COLORS.pastelYellow}
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnThird}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                        <CartoonButton
-                          label="Onayla ✅"
-                          onPress={() => handleApproveUpload(item.id, item.title)}
-                          bgColor={CARTOON_COLORS.green}
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnThird}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                        <CartoonButton
-                          label="Reddet ✕"
-                          onPress={() => handleRejectUpload(item.id, item.title)}
-                          bgColor="#EF4444"
-                          textColor="#FFFFFF"
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnThird}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                      </>
-                    )}
-                  </View>
-                </CartoonCard>
-              ))
-            )}
-          </View>
+          <AdminUploadRequestsTab
+            items={pendingUploads}
+            actionInProgressId={actionInProgressId}
+            onOpenFullscreen={setFullscreenMedia}
+            onEdit={handleOpenEditUpload}
+            onApprove={handleApproveUpload}
+            onReject={handleRejectUpload}
+          />
         )}
 
         {/* TAB 2: MEME SİLME TALEPLERİ YÖNETİMİ */}
         {!isLoading && activeTab === 'delete_requests' && (
-          <View style={styles.tabContentBlock}>
-            {deleteRequests.length === 0 ? (
-              <View style={styles.emptyState}>
-                <CheckCircle2 size={48} color="#10B981" strokeWidth={2.4} />
-                <Text style={styles.emptyTitle}>Bekleyen Silme Talebi Yok!</Text>
-                <Text style={styles.emptySub}>
-                  Kullanıcılar tarafından iletilen tüm silme talepleri işlendi.
-                </Text>
-              </View>
-            ) : (
-              deleteRequests.map((req) => (
-                <CartoonCard
-                  key={req.id}
-                  borderRadius={20}
-                  shadowOffset={4}
-                  bgColor="#FFFDF7"
-                  style={styles.cardItem}
-                  contentStyle={styles.cardInner}
-                >
-                  <View style={styles.cardRow}>
-                    <Pressable
-                      style={styles.thumbnailWrapper}
-                      onPress={() =>
-                        setFullscreenMedia({
-                          url: req.meme.mediaUrl,
-                          title: req.meme.title,
-                          isVideo: isVideoMedia(req.meme.mediaUrl),
-                        })
-                      }
-                    >
-                      {renderMediaThumbnail(req.meme.mediaUrl)}
-                      <View style={styles.zoomHintIcon}>
-                        <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
-                      </View>
-                    </Pressable>
-
-                    <View style={styles.cardDetails}>
-                      <Text style={styles.memeTitle}>{req.meme.title}</Text>
-                      <View style={styles.metaRow}>
-                        <User size={13} color="#64748B" />
-                        <Text style={styles.metaText}>@{req.user.username}</Text>
-                        <Clock size={13} color="#64748B" style={{ marginLeft: 8 }} />
-                        <Text style={styles.metaText}>{formatDate(req.createdAt)}</Text>
-                      </View>
-                      <View style={styles.reasonBadge}>
-                        <Text style={styles.reasonBadgeText}>Nedeni: {req.reason}</Text>
-                      </View>
-                      {req.note && (
-                        <View style={styles.noteBox}>
-                          <MessageSquare size={13} color="#64748B" />
-                          <Text style={styles.noteText}>{req.note}</Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-
-                  <View style={styles.actionButtonsRow}>
-                    {actionInProgressId === req.id ? (
-                      <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-                    ) : (
-                      <>
-                        <CartoonButton
-                          label="Silmeyi Onayla 🗑️"
-                          onPress={() => handleApproveDelete(req)}
-                          bgColor="#EF4444"
-                          textColor="#FFFFFF"
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnHalf}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                        <CartoonButton
-                          label="Talebi Reddet ✕"
-                          onPress={() => handleRejectDelete(req)}
-                          bgColor="#E2E8F0"
-                          textColor="#000000"
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnHalf}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                      </>
-                    )}
-                  </View>
-                </CartoonCard>
-              ))
-            )}
-          </View>
+          <AdminDeleteRequestsTab
+            items={deleteRequests}
+            actionInProgressId={actionInProgressId}
+            onOpenFullscreen={setFullscreenMedia}
+            onApprove={handleApproveDelete}
+            onReject={handleRejectDelete}
+          />
         )}
 
         {/* TAB 3: ETİKET EKLEME TALEPLERİ YÖNETİMİ */}
         {!isLoading && activeTab === 'suggested_tags' && (
-          <View style={styles.tabContentBlock}>
-            {suggestedTags.length === 0 ? (
-              <View style={styles.emptyState}>
-                <CheckCircle2 size={48} color="#10B981" strokeWidth={2.4} />
-                <Text style={styles.emptyTitle}>Bekleyen Etiket Önerisi Yok!</Text>
-                <Text style={styles.emptySub}>
-                  Topluluk tarafından önerilen tüm etiketler incelendi.
-                </Text>
-              </View>
-            ) : (
-              suggestedTags.map((tagItem) => (
-                <CartoonCard
-                  key={tagItem.id}
-                  borderRadius={20}
-                  shadowOffset={4}
-                  bgColor="#FFFDF7"
-                  style={styles.cardItem}
-                  contentStyle={styles.cardInner}
-                >
-                  <View style={styles.cardRow}>
-                    <Pressable
-                      style={styles.thumbnailWrapper}
-                      onPress={() =>
-                        setFullscreenMedia({
-                          url: tagItem.meme.mediaUrl,
-                          title: tagItem.meme.title,
-                          isVideo: isVideoMedia(tagItem.meme.mediaUrl),
-                        })
-                      }
-                    >
-                      {renderMediaThumbnail(tagItem.meme.mediaUrl)}
-                      <View style={styles.zoomHintIcon}>
-                        <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
-                      </View>
-                    </Pressable>
-
-                    <View style={styles.cardDetails}>
-                      <Text style={styles.memeTitle}>{tagItem.meme.title}</Text>
-                      <View style={styles.metaRow}>
-                        <User size={13} color="#64748B" />
-                        <Text style={styles.metaText}>@{tagItem.user.username}</Text>
-                        <Clock size={13} color="#64748B" style={{ marginLeft: 8 }} />
-                        <Text style={styles.metaText}>{formatDate(tagItem.createdAt)}</Text>
-                      </View>
-                      <View style={styles.suggestedTagHighlight}>
-                        <Text style={styles.suggestedTagLabel}>Önerilen Etiket:</Text>
-                        <Text style={styles.suggestedTagValue}>#{tagItem.tagName}</Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.actionButtonsRow}>
-                    {actionInProgressId === tagItem.id ? (
-                      <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-                    ) : (
-                      <>
-                        <CartoonButton
-                          label="Etiketi Onayla 🏷️"
-                          onPress={() => handleApproveTag(tagItem)}
-                          bgColor={CARTOON_COLORS.cyan}
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnHalf}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                        <CartoonButton
-                          label="Reddet ✕"
-                          onPress={() => handleRejectTag(tagItem)}
-                          bgColor="#E2E8F0"
-                          textColor="#000000"
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnHalf}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                      </>
-                    )}
-                  </View>
-                </CartoonCard>
-              ))
-            )}
-          </View>
+          <AdminSuggestedTagsTab
+            items={suggestedTags}
+            actionInProgressId={actionInProgressId}
+            onOpenFullscreen={setFullscreenMedia}
+            onApprove={handleApproveTag}
+            onReject={handleRejectTag}
+          />
         )}
 
         {/* TAB 4: MEME RAPORLARI YÖNETİMİ */}
         {!isLoading && activeTab === 'reports' && (
-          <View style={styles.tabContentBlock}>
-            {reports.length === 0 ? (
-              <View style={styles.emptyState}>
-                <CheckCircle2 size={48} color="#10B981" strokeWidth={2.4} />
-                <Text style={styles.emptyTitle}>Açık Şikayet veya Rapor Yok!</Text>
-                <Text style={styles.emptySub}>Topluluk güvenliği kontrol altında.</Text>
-              </View>
-            ) : (
-              reports.map((rep) => (
-                <CartoonCard
-                  key={rep.id}
-                  borderRadius={20}
-                  shadowOffset={4}
-                  bgColor="#FFFDF7"
-                  style={styles.cardItem}
-                  contentStyle={styles.cardInner}
-                >
-                  <View style={styles.cardRow}>
-                    <Pressable
-                      style={styles.thumbnailWrapper}
-                      onPress={() =>
-                        setFullscreenMedia({
-                          url: rep.meme.mediaUrl,
-                          title: rep.meme.title,
-                          isVideo: isVideoMedia(rep.meme.mediaUrl),
-                        })
-                      }
-                    >
-                      {renderMediaThumbnail(rep.meme.mediaUrl)}
-                      <View style={styles.zoomHintIcon}>
-                        <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
-                      </View>
-                    </Pressable>
-
-                    <View style={styles.cardDetails}>
-                      <Text style={styles.memeTitle}>{rep.meme.title}</Text>
-                      <View style={styles.metaRow}>
-                        <User size={13} color="#64748B" />
-                        <Text style={styles.metaText}>Raporlayan: @{rep.reporter.username}</Text>
-                        <Clock size={13} color="#64748B" style={{ marginLeft: 8 }} />
-                        <Text style={styles.metaText}>{formatDate(rep.createdAt)}</Text>
-                      </View>
-                      <View style={[styles.reasonBadge, { backgroundColor: '#FEE2E2' }]}>
-                        <Text style={[styles.reasonBadgeText, { color: '#B91C1C' }]}>
-                          Şikayet: {rep.reason}
-                        </Text>
-                      </View>
-                      {rep.description && (
-                        <View style={styles.noteBox}>
-                          <MessageSquare size={13} color="#64748B" />
-                          <Text style={styles.noteText}>{rep.description}</Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-
-                  {/* 3 Eşit Buton: Düzenle, Çözüldü, Geçersiz Say */}
-                  <View style={styles.actionButtonsRow}>
-                    {actionInProgressId === rep.id ? (
-                      <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-                    ) : (
-                      <>
-                        <CartoonButton
-                          label="Düzenle ✏️"
-                          onPress={() => handleOpenEditReport(rep)}
-                          bgColor={CARTOON_COLORS.cyan}
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnThird}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                        <CartoonButton
-                          label="Çözüldü ✅"
-                          onPress={() => handleResolveReport(rep)}
-                          bgColor={CARTOON_COLORS.green}
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnThird}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                        <CartoonButton
-                          label="Geçersiz ✕"
-                          onPress={() => handleOpenDismissModal(rep)}
-                          bgColor="#E2E8F0"
-                          textColor="#000000"
-                          borderRadius={14}
-                          shadowSize={3}
-                          style={styles.actionBtnThird}
-                          faceStyle={styles.actionBtnFace}
-                          textStyle={styles.actionBtnText}
-                        />
-                      </>
-                    )}
-                  </View>
-                </CartoonCard>
-              ))
-            )}
-          </View>
+          <AdminReportsTab
+            items={reports}
+            actionInProgressId={actionInProgressId}
+            onOpenFullscreen={setFullscreenMedia}
+            onEdit={handleOpenEditReport}
+            onResolve={handleResolveReport}
+            onDismiss={handleOpenDismissModal}
+          />
         )}
       </ScrollView>
 
-      {/* ==================== FULLSCREEN MEDIA MODAL ==================== */}
-      <Modal
-        visible={Boolean(fullscreenMedia)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFullscreenMedia(null)}
-      >
-        <View style={styles.fullscreenOverlay}>
-          <View
-            style={[
-              styles.fullscreenHeader,
-              { paddingTop: Math.max(insets.top + 8, 24) },
-            ]}
-          >
-            <Text style={styles.fullscreenTitle} numberOfLines={1}>
-              {fullscreenMedia?.title}
-            </Text>
-            <Pressable
-              onPress={() => setFullscreenMedia(null)}
-              style={styles.fullscreenCloseBtn}
-            >
-              <X size={20} color="#000000" strokeWidth={3} />
-            </Pressable>
-          </View>
-          {fullscreenMedia?.isVideo ? (
-            <View style={styles.fullscreenImageArea}>
-              <View
-                style={{
-                  width: '92%',
-                  borderRadius: 18,
-                  overflow: 'hidden',
-                  borderWidth: 3,
-                  borderColor: '#000000',
-                  backgroundColor: '#000000',
-                }}
-              >
-                <VideoPreviewPlayer uri={resolveMediaUrl(fullscreenMedia.url)} height={340} />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              style={styles.fullscreenImageArea}
-              onPress={() => setFullscreenMedia(null)}
-            >
-              {fullscreenMedia && (
-                <ExpoImage
-                  source={{ uri: resolveMediaUrl(fullscreenMedia.url) }}
-                  style={styles.fullscreenImg}
-                  contentFit="contain"
-                  cachePolicy="memory-disk"
-                />
-              )}
-            </Pressable>
-          )}
-        </View>
-      </Modal>
+      {/* FULLSCREEN MEDIA MODAL */}
+      <AdminFullscreenMediaModal
+        media={fullscreenMedia}
+        insetTop={insets.top}
+        onClose={() => setFullscreenMedia(null)}
+      />
 
-      {/* ==================== EDIT UPLOAD REQUEST MODAL (TAB 1) ==================== */}
-      <Modal
+      {/* EDIT UPLOAD REQUEST MODAL (TAB 1) */}
+      <AdminEditMemeModal
         visible={Boolean(editingUpload)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEditingUpload(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalBackdropPressable}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setEditingUpload(null)}
-            />
-            <View style={styles.modalCardWrap}>
-              <CartoonCard
-                borderRadius={24}
-                shadowOffset={5}
-                bgColor="#FFFFFF"
-                style={{ width: '100%' }}
-                contentStyle={styles.modalCardInner}
-              >
-                {/* Modal Header */}
-                <View style={styles.modalHeaderRow}>
-                  <View style={styles.modalHeaderTitleGroup}>
-                    <View style={styles.modalHeaderBadge}>
-                      <Edit3 size={16} color="#000000" strokeWidth={2.8} />
-                    </View>
-                    <Text style={styles.modalHeaderTitle}>Meme Ekleme Düzenle</Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setEditingUpload(null)}
-                    style={styles.modalCloseBtn}
-                  >
-                    <X size={18} color="#000000" strokeWidth={3} />
-                  </Pressable>
-                </View>
+        headerTitle="Meme Ekleme Düzenle"
+        badgeBgColor={CARTOON_COLORS.yellow}
+        titleLabel="Meme Başlığı"
+        titlePlaceholder="Meme başlığını yazın..."
+        title={editUploadTitle}
+        onChangeTitle={setEditUploadTitle}
+        tagsLabel="Etiketler (Hashtag'ler)"
+        emptyTagsText="Henüz etiket eklenmemiş."
+        tags={editUploadTags}
+        onRemoveTag={handleRemoveUploadTag}
+        newTagInput={newUploadTagInput}
+        onChangeNewTagInput={setNewUploadTagInput}
+        onAddTag={handleAddUploadTag}
+        saveOnlyLabel="Kaydet 💾"
+        saveAndApproveLabel="Kaydet & Onayla 🚀"
+        onSaveOnly={() => handleSaveUploadEdit(false)}
+        onSaveAndApprove={() => handleSaveUploadEdit(true)}
+        onClose={() => setEditingUpload(null)}
+      />
 
-                {/* Title Input */}
-                <Text style={styles.inputSectionLabel}>Meme Başlığı</Text>
-                <View style={styles.textInputBox}>
-                  <TextInput
-                    value={editUploadTitle}
-                    onChangeText={setEditUploadTitle}
-                    placeholder="Meme başlığını yazın..."
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInputField}
-                  />
-                </View>
-
-                {/* Tags Management */}
-                <Text style={styles.inputSectionLabel}>Etiketler (Hashtag'ler)</Text>
-                <View style={styles.tagChipsWrap}>
-                  {editUploadTags.map((tag) => (
-                    <View key={tag} style={styles.tagChipEditable}>
-                      <Text style={styles.tagChipEditableText}>#{tag}</Text>
-                      <Pressable
-                        onPress={() => handleRemoveUploadTag(tag)}
-                        style={styles.tagChipRemoveBtn}
-                      >
-                        <X size={12} color="#B91C1C" strokeWidth={3} />
-                      </Pressable>
-                    </View>
-                  ))}
-                  {editUploadTags.length === 0 && (
-                    <Text style={styles.noTagsNote}>Henüz etiket eklenmemiş.</Text>
-                  )}
-                </View>
-
-                {/* Add New Tag Row */}
-                <View style={styles.addTagRow}>
-                  <View style={[styles.textInputBox, { flex: 1 }]}>
-                    <Text style={styles.hashSymbol}>#</Text>
-                    <TextInput
-                      value={newUploadTagInput}
-                      onChangeText={setNewUploadTagInput}
-                      placeholder="Yeni etiket..."
-                      placeholderTextColor="#94A3B8"
-                      style={styles.textInputField}
-                      onSubmitEditing={handleAddUploadTag}
-                      autoCapitalize="none"
-                    />
-                  </View>
-                  <CartoonButton
-                    label="Ekle"
-                    onPress={handleAddUploadTag}
-                    bgColor={CARTOON_COLORS.cyan}
-                    borderRadius={14}
-                    shadowSize={2}
-                    icon={<Plus size={14} color="#000000" strokeWidth={3} />}
-                    style={{ alignSelf: 'stretch' }}
-                    faceStyle={styles.addTagBtnFace}
-                    textStyle={styles.addTagBtnText}
-                  />
-                </View>
-
-                {/* Modal Action Buttons */}
-                <View style={[styles.actionButtonsRow, { marginTop: 18 }]}>
-                  <CartoonButton
-                    label="Kaydet 💾"
-                    onPress={() => handleSaveUploadEdit(false)}
-                    bgColor={CARTOON_COLORS.yellow}
-                    borderRadius={16}
-                    shadowSize={3}
-                    style={styles.actionBtnHalf}
-                    faceStyle={styles.actionBtnFace}
-                    textStyle={styles.actionBtnText}
-                  />
-                  <CartoonButton
-                    label="Kaydet & Onayla 🚀"
-                    onPress={() => handleSaveUploadEdit(true)}
-                    bgColor={CARTOON_COLORS.green}
-                    borderRadius={16}
-                    shadowSize={3}
-                    style={styles.actionBtnHalf}
-                    faceStyle={styles.actionBtnFace}
-                    textStyle={styles.actionBtnText}
-                  />
-                </View>
-              </CartoonCard>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* ==================== EDIT REPORTED MEME MODAL (TAB 4) ==================== */}
-      <Modal
+      {/* EDIT REPORTED MEME MODAL (TAB 4) */}
+      <AdminEditMemeModal
         visible={Boolean(editingReport)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEditingReport(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalBackdropPressable}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setEditingReport(null)}
-            />
-            <View style={styles.modalCardWrap}>
-              <CartoonCard
-                borderRadius={24}
-                shadowOffset={5}
-                bgColor="#FFFFFF"
-                style={{ width: '100%' }}
-                contentStyle={styles.modalCardInner}
-              >
-                {/* Modal Header */}
-                <View style={styles.modalHeaderRow}>
-                  <View style={styles.modalHeaderTitleGroup}>
-                    <View style={[styles.modalHeaderBadge, { backgroundColor: CARTOON_COLORS.cyan }]}>
-                      <Edit3 size={16} color="#000000" strokeWidth={2.8} />
-                    </View>
-                    <Text style={styles.modalHeaderTitle}>Raporlanan Meme'i Düzenle</Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setEditingReport(null)}
-                    style={styles.modalCloseBtn}
-                  >
-                    <X size={18} color="#000000" strokeWidth={3} />
-                  </Pressable>
-                </View>
+        headerTitle="Raporlanan Meme'i Düzenle"
+        badgeBgColor={CARTOON_COLORS.cyan}
+        reportReason={editingReport?.reason}
+        titleLabel="Meme Başlığını Düzelt"
+        titlePlaceholder="Meme başlığı..."
+        title={editReportTitle}
+        onChangeTitle={setEditReportTitle}
+        tagsLabel="Etiketleri Düzenle"
+        emptyTagsText="Henüz etiket bulunmuyor."
+        tags={editReportTags}
+        onRemoveTag={handleRemoveReportTag}
+        newTagInput={newReportTagInput}
+        onChangeNewTagInput={setNewReportTagInput}
+        onAddTag={handleAddReportTag}
+        isSaving={isSavingReportEdit}
+        saveOnlyLabel="Yalnızca Kaydet 💾"
+        saveAndApproveLabel="Kaydet & Çözüldü ✅"
+        onSaveOnly={() => handleSaveReportEdit(false)}
+        onSaveAndApprove={() => handleSaveReportEdit(true)}
+        onClose={() => setEditingReport(null)}
+      />
 
-                {/* Report Reason Info Banner */}
-                <View style={styles.modalReportInfoBanner}>
-                  <Flag size={14} color="#B91C1C" />
-                  <Text style={styles.modalReportInfoText}>
-                    Şikayet: {editingReport?.reason}
-                  </Text>
-                </View>
-
-                {/* Title Input */}
-                <Text style={styles.inputSectionLabel}>Meme Başlığını Düzelt</Text>
-                <View style={styles.textInputBox}>
-                  <TextInput
-                    value={editReportTitle}
-                    onChangeText={setEditReportTitle}
-                    placeholder="Meme başlığı..."
-                    placeholderTextColor="#94A3B8"
-                    style={styles.textInputField}
-                  />
-                </View>
-
-                {/* Tags Management */}
-                <Text style={styles.inputSectionLabel}>Etiketleri Düzenle</Text>
-                <View style={styles.tagChipsWrap}>
-                  {editReportTags.map((tag) => (
-                    <View key={tag} style={styles.tagChipEditable}>
-                      <Text style={styles.tagChipEditableText}>#{tag}</Text>
-                      <Pressable
-                        onPress={() => handleRemoveReportTag(tag)}
-                        style={styles.tagChipRemoveBtn}
-                      >
-                        <X size={12} color="#B91C1C" strokeWidth={3} />
-                      </Pressable>
-                    </View>
-                  ))}
-                  {editReportTags.length === 0 && (
-                    <Text style={styles.noTagsNote}>Henüz etiket bulunmuyor.</Text>
-                  )}
-                </View>
-
-                {/* Add New Tag Row */}
-                <View style={styles.addTagRow}>
-                  <View style={[styles.textInputBox, { flex: 1 }]}>
-                    <Text style={styles.hashSymbol}>#</Text>
-                    <TextInput
-                      value={newReportTagInput}
-                      onChangeText={setNewReportTagInput}
-                      placeholder="Yeni etiket..."
-                      placeholderTextColor="#94A3B8"
-                      style={styles.textInputField}
-                      onSubmitEditing={handleAddReportTag}
-                      autoCapitalize="none"
-                    />
-                  </View>
-                  <CartoonButton
-                    label="Ekle"
-                    onPress={handleAddReportTag}
-                    bgColor={CARTOON_COLORS.cyan}
-                    borderRadius={14}
-                    shadowSize={2}
-                    icon={<Plus size={14} color="#000000" strokeWidth={3} />}
-                    style={{ alignSelf: 'stretch' }}
-                    faceStyle={styles.addTagBtnFace}
-                    textStyle={styles.addTagBtnText}
-                  />
-                </View>
-
-                {/* Modal Action Buttons */}
-                <View style={[styles.actionButtonsRow, { marginTop: 18 }]}>
-                  {isSavingReportEdit ? (
-                    <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-                  ) : (
-                    <>
-                      <CartoonButton
-                        label="Yalnızca Kaydet 💾"
-                        onPress={() => handleSaveReportEdit(false)}
-                        bgColor={CARTOON_COLORS.yellow}
-                        borderRadius={16}
-                        shadowSize={3}
-                        style={styles.actionBtnHalf}
-                        faceStyle={styles.actionBtnFace}
-                        textStyle={styles.actionBtnText}
-                      />
-                      <CartoonButton
-                        label="Kaydet & Çözüldü ✅"
-                        onPress={() => handleSaveReportEdit(true)}
-                        bgColor={CARTOON_COLORS.green}
-                        borderRadius={16}
-                        shadowSize={3}
-                        style={styles.actionBtnHalf}
-                        faceStyle={styles.actionBtnFace}
-                        textStyle={styles.actionBtnText}
-                      />
-                    </>
-                  )}
-                </View>
-              </CartoonCard>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* ==================== DISMISS REPORT REASON MODAL (TAB 4) ==================== */}
-      <Modal
+      {/* DISMISS REPORT REASON MODAL (TAB 4) */}
+      <AdminDismissReportModal
         visible={Boolean(dismissReportTarget)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setDismissReportTarget(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalBackdropPressable}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setDismissReportTarget(null)}
-            />
-            <View style={styles.modalCardWrap}>
-              <CartoonCard
-                borderRadius={24}
-                shadowOffset={5}
-                bgColor="#FFFFFF"
-                style={{ width: '100%' }}
-                contentStyle={styles.modalCardInner}
-              >
-                {/* Modal Header */}
-                <View style={styles.modalHeaderRow}>
-                  <View style={styles.modalHeaderTitleGroup}>
-                    <View style={[styles.modalHeaderBadge, { backgroundColor: '#FEE2E2' }]}>
-                      <Flag size={16} color="#B91C1C" strokeWidth={2.8} />
-                    </View>
-                    <Text style={styles.modalHeaderTitle}>Raporu Geçersiz Say</Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setDismissReportTarget(null)}
-                    style={styles.modalCloseBtn}
-                  >
-                    <X size={18} color="#000000" strokeWidth={3} />
-                  </Pressable>
-                </View>
-
-                <Text style={styles.dismissPromptText}>
-                  Lütfen bu şikayetin geçersiz sayılma nedenini seçiniz:
-                </Text>
-
-                {/* Reason Radio Options */}
-                <View style={styles.reasonRadioList}>
-                  {DISMISS_REASON_OPTIONS.map((opt) => {
-                    const isSelected = selectedDismissReason === opt;
-                    return (
-                      <Pressable
-                        key={opt}
-                        onPress={() => setSelectedDismissReason(opt)}
-                        style={[
-                          styles.reasonRadioItem,
-                          isSelected && styles.reasonRadioItemSelected,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.radioCircle,
-                            isSelected && styles.radioCircleSelected,
-                          ]}
-                        >
-                          {isSelected && <View style={styles.radioInnerDot} />}
-                        </View>
-                        <Text
-                          style={[
-                            styles.reasonRadioLabel,
-                            isSelected && styles.reasonRadioLabelSelected,
-                          ]}
-                        >
-                          {opt}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                {/* Custom Note input if 'Diğer' is selected */}
-                {selectedDismissReason === 'Diğer (Özel Açıklama)' && (
-                  <View style={[styles.textInputBox, { marginTop: 6 }]}>
-                    <TextInput
-                      value={customDismissNote}
-                      onChangeText={setCustomDismissNote}
-                      placeholder="Geçersiz sayılma gerekçesini yazın..."
-                      placeholderTextColor="#94A3B8"
-                      style={styles.textInputField}
-                    />
-                  </View>
-                )}
-
-                {/* Dismiss Confirm Button */}
-                <View style={[styles.actionButtonsRow, { marginTop: 18 }]}>
-                  {isDismissingReport ? (
-                    <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-                  ) : (
-                    <CartoonButton
-                      label="Geçersiz Say ve Raporu Kapat ✕"
-                      onPress={handleConfirmDismiss}
-                      bgColor="#EF4444"
-                      textColor="#FFFFFF"
-                      borderRadius={16}
-                      shadowSize={3}
-                      style={{ flex: 1, alignSelf: 'stretch' }}
-                      faceStyle={styles.actionBtnFace}
-                      textStyle={styles.actionBtnText}
-                    />
-                  )}
-                </View>
-              </CartoonCard>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        selectedReason={selectedDismissReason}
+        onSelectReason={setSelectedDismissReason}
+        customNote={customDismissNote}
+        onChangeCustomNote={setCustomDismissNote}
+        isDismissing={isDismissingReport}
+        onConfirm={handleConfirmDismiss}
+        onClose={() => setDismissReportTarget(null)}
+      />
 
       {/* Floating Bottom Nav Bar */}
       <BottomNavBar
@@ -1819,8 +1009,6 @@ const styles = StyleSheet.create({
     color: '#475569',
     marginTop: 1,
   },
-
-  // TabsPicker Track (Matching ProfileScreen exactly - Light grey with black border)
   tabsPickerTrack: {
     width: '100%',
     maxWidth: 366,
@@ -1878,7 +1066,6 @@ const styles = StyleSheet.create({
     ...CARTOON_FONTS.extraBold,
     color: '#000000',
   },
-
   centerLoading: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -1889,471 +1076,5 @@ const styles = StyleSheet.create({
     ...CARTOON_FONTS.semiBold,
     color: '#475569',
     marginTop: 10,
-  },
-  tabContentBlock: {
-    width: '100%',
-    maxWidth: 366,
-    gap: 12,
-  },
-  infoBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    padding: 12,
-  },
-  infoBannerTitle: {
-    fontSize: 14,
-    ...CARTOON_FONTS.bold,
-    color: '#92400E',
-  },
-  infoBannerSub: {
-    fontSize: 12,
-    ...CARTOON_FONTS.semiBold,
-    color: '#B45309',
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  emptyState: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 40,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 20,
-    paddingHorizontal: 20,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    ...CARTOON_FONTS.bold,
-    color: '#000000',
-    marginTop: 12,
-  },
-  emptySub: {
-    fontSize: 13,
-    ...CARTOON_FONTS.semiBold,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  cardItem: {
-    width: '100%',
-    marginBottom: 4,
-  },
-  cardInner: {
-    padding: 12,
-  },
-  cardRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  thumbnailWrapper: {
-    position: 'relative',
-    width: 84,
-    height: 84,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#000000',
-    overflow: 'hidden',
-    backgroundColor: '#E2E8F0',
-  },
-  thumbnail: {
-    width: '100%',
-    height: '100%',
-  },
-  zoomHintIcon: {
-    position: 'absolute',
-    bottom: 4,
-    right: 4,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    borderRadius: 6,
-    padding: 3,
-  },
-  cardDetails: {
-    flex: 1,
-    justifyContent: 'space-between',
-  },
-  memeTitle: {
-    fontSize: 15,
-    ...CARTOON_FONTS.bold,
-    color: '#000000',
-    lineHeight: 18,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 4,
-  },
-  metaText: {
-    fontSize: 11,
-    ...CARTOON_FONTS.semiBold,
-    color: '#64748B',
-    marginLeft: 3,
-  },
-  tagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 2,
-  },
-  tagPill: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  tagPillText: {
-    fontSize: 10,
-    ...CARTOON_FONTS.semiBold,
-    color: '#1D4ED8',
-  },
-  reasonBadge: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignSelf: 'flex-start',
-    marginTop: 2,
-  },
-  reasonBadgeText: {
-    fontSize: 11,
-    ...CARTOON_FONTS.bold,
-    color: '#334155',
-  },
-  suggestedTagHighlight: {
-    backgroundColor: '#E0F2FE',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: '#7DD3FC',
-    marginTop: 3,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  suggestedTagLabel: {
-    fontSize: 11,
-    ...CARTOON_FONTS.semiBold,
-    color: '#0369A1',
-  },
-  suggestedTagValue: {
-    fontSize: 13,
-    ...CARTOON_FONTS.bold,
-    color: '#0284C7',
-  },
-  noteBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 4,
-    backgroundColor: '#F8FAFC',
-    padding: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginTop: 4,
-  },
-  noteText: {
-    fontSize: 11,
-    ...CARTOON_FONTS.semiBold,
-    color: '#475569',
-    flex: 1,
-    lineHeight: 14,
-  },
-
-  // Eşitlenmiş Aksiyon Butonları (Row & Button sizing)
-  actionButtonsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 2,
-    borderTopColor: '#F1F5F9',
-    width: '100%',
-  },
-  actionBtnHalf: {
-    flex: 1,
-    minWidth: 0,
-    alignSelf: 'stretch',
-  },
-  actionBtnThird: {
-    flex: 1,
-    minWidth: 0,
-    alignSelf: 'stretch',
-  },
-  actionBtnFace: {
-    width: '100%',
-    height: 38,
-    paddingVertical: 0,
-    paddingHorizontal: 4,
-    borderWidth: 2.2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionBtnText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11.5,
-    textAlign: 'center',
-  },
-
-  // Fullscreen Modal Styles
-  fullscreenOverlay: {
-    flex: 1,
-    backgroundColor: '#000000E6',
-    justifyContent: 'space-between',
-  },
-  fullscreenHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-  },
-  fullscreenTitle: {
-    flex: 1,
-    fontSize: 16,
-    ...CARTOON_FONTS.bold,
-    color: '#FFFFFF',
-    marginRight: 12,
-  },
-  fullscreenCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fullscreenImageArea: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 12,
-  },
-  fullscreenImg: {
-    width: '100%',
-    height: '100%',
-  },
-
-  // Modal Common Styles
-  modalOverlay: {
-    flex: 1,
-  },
-  modalBackdropPressable: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  modalCardWrap: {
-    width: '100%',
-    maxWidth: 370,
-  },
-  modalCardInner: {
-    padding: 18,
-  },
-  modalHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  modalHeaderTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  modalHeaderBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: CARTOON_COLORS.yellow,
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalHeaderTitle: {
-    fontSize: 16,
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
-    flex: 1,
-  },
-  modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  inputSectionLabel: {
-    fontSize: 12,
-    ...CARTOON_FONTS.bold,
-    color: '#334155',
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  textInputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#000000',
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  textInputField: {
-    flex: 1,
-    fontSize: 14,
-    ...CARTOON_FONTS.semiBold,
-    color: '#000000',
-  },
-  hashSymbol: {
-    fontSize: 16,
-    ...CARTOON_FONTS.extraBold,
-    color: '#64748B',
-    marginRight: 4,
-  },
-  tagChipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginVertical: 4,
-    minHeight: 32,
-    alignItems: 'center',
-  },
-  tagChipEditable: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1.5,
-    borderColor: '#000000',
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  tagChipEditableText: {
-    fontSize: 12,
-    ...CARTOON_FONTS.bold,
-    color: '#1D4ED8',
-  },
-  tagChipRemoveBtn: {
-    padding: 2,
-  },
-  noTagsNote: {
-    fontSize: 11,
-    ...CARTOON_FONTS.semiBold,
-    color: '#94A3B8',
-  },
-  addTagRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  addTagBtnFace: {
-    height: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 0,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addTagBtnText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 12,
-  },
-
-  // Report Specific in Modal
-  modalReportInfoBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FEE2E2',
-    borderWidth: 1.5,
-    borderColor: '#FCA5A5',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginBottom: 6,
-  },
-  modalReportInfoText: {
-    fontSize: 11.5,
-    ...CARTOON_FONTS.bold,
-    color: '#B91C1C',
-    flex: 1,
-  },
-
-  // Dismiss Radio List
-  dismissPromptText: {
-    fontSize: 12.5,
-    ...CARTOON_FONTS.semiBold,
-    color: '#475569',
-    marginBottom: 10,
-    lineHeight: 16,
-  },
-  reasonRadioList: {
-    gap: 8,
-    marginVertical: 4,
-  },
-  reasonRadioItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#F8FAFC',
-  },
-  reasonRadioItemSelected: {
-    borderColor: '#000000',
-    backgroundColor: '#FEF2F2',
-  },
-  radioCircle: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: '#94A3B8',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioCircleSelected: {
-    borderColor: '#DC2626',
-  },
-  radioInnerDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: '#DC2626',
-  },
-  reasonRadioLabel: {
-    fontSize: 12,
-    ...CARTOON_FONTS.semiBold,
-    color: '#334155',
-    flex: 1,
-  },
-  reasonRadioLabelSelected: {
-    ...CARTOON_FONTS.bold,
-    color: '#991B1B',
   },
 });

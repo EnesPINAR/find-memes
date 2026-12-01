@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
-  TextInput,
   Pressable,
   StyleSheet,
   ScrollView,
@@ -11,32 +10,14 @@ import {
   useWindowDimensions,
   Share,
   Alert,
-  Modal,
-  KeyboardAvoidingView,
   RefreshControl,
   ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { Image as ExpoImage } from 'expo-image';
 import * as Sharing from 'expo-sharing';
-import {
-  ArrowLeft,
-  Search,
-  X,
-  Share2,
-  Maximize2,
-  Flag,
-  Check,
-  Plus,
-  Info,
-  Shuffle,
-  Star,
-  Bookmark,
-  Play,
-} from 'lucide-react-native';
+import { ArrowLeft, Search, X, Plus, Shuffle } from 'lucide-react-native';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
-import { StarRating } from '../components/StarRating';
 import {
   CartoonCard,
   CartoonButton,
@@ -46,9 +27,13 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
+import { ExploreMasonryPin } from '../components/explore/ExploreMasonryPin';
+import { ExploreDetailModal } from '../components/explore/ExploreDetailModal';
+import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenModal';
+import { ExploreReportModal } from '../components/explore/ExploreReportModal';
+import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestModal';
 import { MemeItem } from '../types/meme';
 import { memesApi, resolveMediaUrl } from '../services/api';
-import { VideoPreviewPlayer, extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 interface ExploreScreenProps {
   onBackToHome: () => void;
@@ -63,14 +48,6 @@ interface ExploreScreenProps {
 
 // Fallback deterministic varied ratios if an item has no aspectRatio yet
 const FALLBACK_RATIOS = [0.68, 1.22, 0.95, 0.64, 0.78, 1.15, 0.66, 1.28];
-
-const REPORT_REASONS = [
-  'Uygunsuz / Müstehcen İçerik',
-  'Spam veya Alakasız Meme',
-  'Nefret Söylemi / Hakaret',
-  'Telif Hakkı / Çalıntı İçerik',
-  'Diğer',
-];
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onBackToHome,
@@ -256,7 +233,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }, [selectedTags, filterQuery, memes]);
 
   // Calculate Pinterest-style 2-column staggered Masonry columns
-  // Each column gets items based on shortest accumulated vertical height
   const { leftColumn, rightColumn } = useMemo(() => {
     const colWidth = 170;
     const left: { meme: MemeItem; cardHeight: number }[] = [];
@@ -270,10 +246,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         measuredRatios[meme.id] ||
         FALLBACK_RATIOS[idx % FALLBACK_RATIOS.length];
 
-      // Convert aspect ratio (w/h) into varied pixel heights (clamped between 125px and 265px)
       const rawHeight = Math.round(colWidth / ratio);
       const cardHeight = Math.max(125, Math.min(265, rawHeight));
-      const totalPinHeight = cardHeight + 28; // image height + single-line Pinterest title row
+      const totalPinHeight = cardHeight + 28;
 
       if (leftTotalHeight <= rightTotalHeight) {
         left.push({ meme, cardHeight });
@@ -570,134 +545,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     );
   }
 
-  const isVideoMeme = (meme?: MemeItem | null) => {
-    if (!meme) return false;
-    if (meme.mediaType && meme.mediaType.toLowerCase() === 'video') return true;
-    const url = meme.imageUrl || '';
-    return Boolean(extractYouTubeVideoId(url)) || /\.(mp4|mov|webm|mkv|avi)(\?.*)?$/i.test(url);
-  };
-
-  // Render a single Pinterest-style Pin card with its natural height
-  const renderMasonryPin = (item: { meme: MemeItem; cardHeight: number }) => {
-    const { meme, cardHeight } = item;
-    const memeAvg = ratingsMap[meme.id] ?? meme.rating ?? 0;
-    const formattedAvg = Number(memeAvg).toFixed(1).replace('.', ',');
-    const itemUploader = `@${meme.uploaderNickname || 'anonim'}`;
-    const isVideo = isVideoMeme(meme);
-    const ytId = isVideo ? extractYouTubeVideoId(meme.imageUrl) : null;
-
-    return (
-      <View key={meme.id} style={styles.pinItemContainer}>
-        <CartoonCard
-          onPress={() => handleOpenMemeDetail(meme)}
-          borderRadius={20}
-          shadowOffset={4}
-          showGloss={false}
-          style={[styles.pinCardWrapper, { height: cardHeight }]}
-          contentStyle={[styles.pinCardInner, { height: cardHeight }]}
-        >
-          {isVideo ? (
-            <View
-              style={{
-                width: '100%',
-                height: cardHeight,
-                backgroundColor: '#0F172A',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {ytId ? (
-                <ExpoImage
-                  source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
-                  style={[styles.pinCardImage, { height: cardHeight }]}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={150}
-                />
-              ) : meme.thumbnailUrl ? (
-                <ExpoImage
-                  source={{ uri: meme.thumbnailUrl }}
-                  style={[styles.pinCardImage, { height: cardHeight }]}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={150}
-                />
-              ) : null}
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  backgroundColor: CARTOON_COLORS.yellow,
-                  borderWidth: 2.5,
-                  borderColor: '#000000',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingLeft: 3,
-                }}
-              >
-                <Play
-                  size={20}
-                  color="#000000"
-                  fill={CARTOON_COLORS.yellow}
-                  strokeWidth={2.5}
-                />
-              </View>
-            </View>
-          ) : (meme.thumbnailUrl || meme.imageUrl) ? (
-            <ExpoImage
-              source={{ uri: meme.thumbnailUrl || meme.imageUrl }}
-              style={[styles.pinCardImage, { height: cardHeight }]}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={150}
-            />
-          ) : null}
-
-          {/* Top Right Uploader Handle on Pin */}
-          <View style={styles.pinTopRightUploader} pointerEvents="none">
-            <Text
-              numberOfLines={1}
-              style={[styles.pinUploaderText, styles.pinUploaderStroke]}
-            >
-              {itemUploader}
-            </Text>
-            <Text numberOfLines={1} style={styles.pinUploaderText}>
-              {itemUploader}
-            </Text>
-          </View>
-
-          {/* Bottom Left Small Average Rating (e.g. "4,5 ★") without covering the meme */}
-          <View style={styles.pinBottomLeftRating} pointerEvents="none">
-            <View style={styles.pinRatingTextWrap}>
-              <Text style={[styles.pinRatingText, styles.pinRatingStroke]}>
-                {formattedAvg}
-              </Text>
-              <Text style={styles.pinRatingText}>{formattedAvg}</Text>
-            </View>
-            <Star
-              size={11}
-              color="#000000"
-              fill={CARTOON_COLORS.yellow}
-              strokeWidth={2.4}
-            />
-          </View>
-        </CartoonCard>
-
-        {/* Clean Single-Line Caption Footer (no three dots on the right) */}
-        <View style={styles.pinFooterBlock}>
-          <Pressable onPress={() => handleOpenMemeDetail(meme)}>
-            <Text style={styles.pinTitleText} numberOfLines={1}>
-              {meme.title}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  };
-
   return (
     <View style={[styles.safeArea, { paddingTop: topInset }]}>
       <ScrollView
@@ -867,670 +714,130 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           <View style={styles.masonryContainer}>
             {/* Left Masonry Column */}
             <View style={styles.masonryColumn}>
-              {leftColumn.map(renderMasonryPin)}
+              {leftColumn.map((item) => (
+                <ExploreMasonryPin
+                  key={item.meme.id}
+                  meme={item.meme}
+                  cardHeight={item.cardHeight}
+                  avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
+                  onPress={handleOpenMemeDetail}
+                />
+              ))}
             </View>
 
             {/* Right Masonry Column */}
             <View style={styles.masonryColumn}>
-              {rightColumn.map(renderMasonryPin)}
+              {rightColumn.map((item) => (
+                <ExploreMasonryPin
+                  key={item.meme.id}
+                  meme={item.meme}
+                  cardHeight={item.cardHeight}
+                  avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
+                  onPress={handleOpenMemeDetail}
+                />
+              ))}
             </View>
           </View>
         )}
       </ScrollView>
 
-      {/* Compact Cartoon Meme Detail Popup Modal (Opens when tapping any Pin or 3-dots) */}
-      <Modal
+      {/* Compact Cartoon Meme Detail Popup Modal */}
+      <ExploreDetailModal
         visible={detailModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setDetailModalVisible(false)}
-      >
-        <View
-          style={[
-            styles.reportOverlay,
-            {
-              paddingTop: Math.max(insets.top + 12, 20),
-              paddingBottom: Math.max(insets.bottom + 12, 20),
-            },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setDetailModalVisible(false)}
-          />
-          <View style={styles.detailPopupWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            {activeMeme && (
-            <View style={styles.detailPopupBody}>
-              {/* Header: Title, Report & Close */}
-              <View style={styles.detailHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.detailModalTitle}>
-                    {activeMeme.title}
-                  </Text>
-                  <Text style={styles.detailUploaderSub} numberOfLines={1}>
-                    {uploaderHandle}
-                  </Text>
-                </View>
-
-                <Pressable
-                  onPress={() => handleOpenReportModal(activeMeme)}
-                  style={[
-                    styles.detailRandomMiniBtn,
-                    { backgroundColor: '#EF4444' },
-                  ]}
-                >
-                  <CartoonCornerGloss size="xs" top={2} left={2} />
-                  <Flag size={15} color="#FFFFFF" strokeWidth={2.8} />
-                </Pressable>
-
-                <Pressable
-                  onPress={() => setDetailModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              {/* Meme Media Preview Card (Respects aspect ratio) */}
-              {isVideoMeme(activeMeme) ? (
-                <CartoonCard
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={[
-                    styles.detailMediaCardInner,
-                    { height: Math.min(detailMediaHeight, maxDetailMediaHeight) },
-                  ]}
-                >
-                  <VideoPreviewPlayer
-                    uri={activeMeme.imageUrl}
-                    height={Math.min(detailMediaHeight, maxDetailMediaHeight)}
-                  />
-                  <Pressable
-                    onPress={() => {
-                      setDetailModalVisible(false);
-                      setFullscreenVisible(true);
-                    }}
-                    style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
-                  >
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </Pressable>
-                </CartoonCard>
-              ) : (
-                <CartoonCard
-                  onPress={() => {
-                    setDetailModalVisible(false);
-                    setFullscreenVisible(true);
-                  }}
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={[
-                    styles.detailMediaCardWrap,
-                    { width: detailMediaWidth, alignSelf: 'center' },
-                  ]}
-                  contentStyle={[
-                    styles.detailMediaCardInner,
-                    { width: detailMediaWidth, height: detailMediaHeight },
-                  ]}
-                >
-                  <ExpoImage
-                    source={{ uri: activeMeme.imageUrl }}
-                    style={[
-                      styles.detailMediaImage,
-                      { width: detailMediaWidth, height: detailMediaHeight },
-                    ]}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    transition={150}
-                    onLoad={(e) => {
-                      const w = e.source?.width;
-                      const h = e.source?.height;
-                      if (w && h) {
-                        const r = w / h;
-                        setMeasuredRatios((prev) =>
-                          prev[activeMeme.id] ? prev : { ...prev, [activeMeme.id]: r }
-                        );
-                      }
-                    }}
-                  />
-                  <View style={styles.expandHintIcon} pointerEvents="none">
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </View>
-                </CartoonCard>
-              )}
-
-              {/* ONLY 5-Star Rating + Save & Share Actions */}
-              <View style={styles.detailActionsRow}>
-                <StarRating
-                  initialRating={activeMemeRating}
-                  onRate={(r) => handleRateMeme(activeMeme.id, r)}
-                  size={22}
-                />
-
-                <View style={styles.footerActionsGroup}>
-                  <CartoonButton
-                    onPress={() => onToggleSaveMeme && onToggleSaveMeme(activeMeme.id)}
-                    bgColor={
-                      savedMemeIds.includes(activeMeme.id)
-                        ? CARTOON_COLORS.green
-                        : CARTOON_COLORS.yellow
-                    }
-                    icon={
-                      <Bookmark
-                        size={15}
-                        color="#000000"
-                        fill={
-                          savedMemeIds.includes(activeMeme.id)
-                            ? '#000000'
-                            : 'none'
-                        }
-                        strokeWidth={2.8}
-                      />
-                    }
-                    borderRadius={14}
-                    shadowSize={2.5}
-                    style={styles.reportIconBtn}
-                    faceStyle={styles.reportIconFace}
-                  />
-
-                  <CartoonButton
-                    label="Paylaş"
-                    onPress={() => handleShareMeme(activeMeme)}
-                    bgColor={CARTOON_COLORS.cyan}
-                    icon={<Share2 size={15} color="#000000" strokeWidth={2.8} />}
-                    borderRadius={16}
-                    shadowSize={2.5}
-                    style={styles.shareCartoonBtn}
-                    faceStyle={styles.shareCartoonFace}
-                    textStyle={styles.shareCartoonBtnText}
-                  />
-                </View>
-              </View>
-
-              {/* Meme Tags + "+" Suggest Tag */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.detailTagsScroll}
-                contentContainerStyle={styles.memeTagsContainer}
-              >
-                {(activeMeme.tags || []).map((tag, idx) => (
-                  <CartoonBadge
-                    key={`detail-${tag}`}
-                    tag={tag}
-                    index={idx}
-                    onPress={() => {
-                      setDetailModalVisible(false);
-                      handleToggleTagFilter(tag);
-                    }}
-                  />
-                ))}
-
-                <CartoonButton
-                  onPress={() => handleOpenTagSuggestModal(activeMeme)}
-                  bgColor={CARTOON_COLORS.yellow}
-                  icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={14}
-                  shadowSize={2.5}
-                  style={styles.suggestPlusCartoonBtn}
-                  faceStyle={styles.suggestPlusCartoonFace}
-                />
-              </ScrollView>
-            </View>
-            )}
-          </View>
-        </View>
-      </Modal>
+        meme={activeMeme}
+        uploaderHandle={uploaderHandle}
+        userRating={activeMemeRating}
+        isSaved={Boolean(activeMeme && savedMemeIds.includes(activeMeme.id))}
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        mediaWidth={detailMediaWidth}
+        mediaHeight={detailMediaHeight}
+        maxMediaHeight={maxDetailMediaHeight}
+        onClose={() => setDetailModalVisible(false)}
+        onOpenFullscreen={() => {
+          setDetailModalVisible(false);
+          setFullscreenVisible(true);
+        }}
+        onOpenReport={handleOpenReportModal}
+        onRate={handleRateMeme}
+        onToggleSave={(id) => onToggleSaveMeme && onToggleSaveMeme(id)}
+        onShare={handleShareMeme}
+        onSelectTag={(tag) => {
+          setDetailModalVisible(false);
+          handleToggleTagFilter(tag);
+        }}
+        onOpenTagSuggest={handleOpenTagSuggestModal}
+        onMeasureRatio={(memeId, ratio) =>
+          setMeasuredRatios((prev) =>
+            prev[memeId] ? prev : { ...prev, [memeId]: ratio }
+          )
+        }
+      />
 
       {/* Full-Screen Meme Lightbox Popup Modal */}
-      <Modal
+      <ExploreFullscreenModal
         visible={fullscreenVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setFullscreenVisible(false)}
-      >
-        <View style={styles.fullscreenBackdrop}>
-          {activeMeme && (
-          <>
-          <View
-            style={[
-              styles.fullscreenTopBar,
-              { paddingTop: Math.max(insets.top + 8, 24) },
-            ]}
-          >
-            <View style={styles.fullscreenTitleBlock}>
-              <Text style={styles.fullscreenTitleText}>
-                {activeMeme.title}
-              </Text>
-              <Text style={styles.fullscreenSubText} numberOfLines={1}>
-                {uploaderHandle}
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={() => setFullscreenVisible(false)}
-              style={styles.fullscreenCloseBtn}
-            >
-              <CartoonCornerGloss size="sm" top={2} left={3} />
-              <X size={22} color="#000000" strokeWidth={3} />
-            </Pressable>
-          </View>
-
-          {isVideoMeme(activeMeme) ? (
-            <View style={styles.fullscreenMediaArea}>
-              <View
-                style={{
-                  width: '92%',
-                  borderRadius: 18,
-                  overflow: 'hidden',
-                  borderWidth: 3,
-                  borderColor: '#000000',
-                  backgroundColor: '#000000',
-                }}
-              >
-                <VideoPreviewPlayer
-                  uri={activeMeme.imageUrl}
-                  height={Math.min(windowHeight * 0.56, 380)}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              style={styles.fullscreenMediaArea}
-              onPress={() => setFullscreenVisible(false)}
-            >
-              <ExpoImage
-                source={{ uri: activeMeme.imageUrl }}
-                style={[
-                  styles.fullscreenImage,
-                  { height: windowHeight * 0.68 },
-                ]}
-                contentFit="contain"
-                cachePolicy="memory-disk"
-              />
-            </Pressable>
-          )}
-
-          <View
-            style={[
-              styles.fullscreenBottomBar,
-              { paddingBottom: Math.max(insets.bottom + 18, 28) },
-            ]}
-          >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.fullscreenTagsScroll}
-              contentContainerStyle={styles.fullscreenTagsRow}
-            >
-              {(activeMeme.tags || []).map((tag, idx) => (
-                <CartoonBadge
-                  key={`fs-${tag}`}
-                  tag={tag}
-                  index={idx}
-                  onPress={() => {
-                    setFullscreenVisible(false);
-                    handleToggleTagFilter(tag);
-                  }}
-                />
-              ))}
-
-              <CartoonButton
-                onPress={() => {
-                  setFullscreenVisible(false);
-                  handleOpenTagSuggestModal(activeMeme);
-                }}
-                bgColor={CARTOON_COLORS.yellow}
-                icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-                borderRadius={14}
-                shadowSize={2.5}
-                style={styles.suggestPlusCartoonBtn}
-                faceStyle={styles.suggestPlusCartoonFace}
-              />
-            </ScrollView>
-
-            <View style={styles.fullscreenActionRow}>
-              <CartoonButton
-                onPress={() => onToggleSaveMeme && onToggleSaveMeme(activeMeme.id)}
-                bgColor={
-                  savedMemeIds.includes(activeMeme.id)
-                    ? CARTOON_COLORS.green
-                    : CARTOON_COLORS.yellow
-                }
-                icon={
-                  <Bookmark
-                    size={18}
-                    color="#000000"
-                    fill={
-                      savedMemeIds.includes(activeMeme.id)
-                        ? '#000000'
-                        : 'none'
-                    }
-                    strokeWidth={2.8}
-                  />
-                }
-                borderRadius={16}
-                shadowSize={3}
-                style={styles.fullscreenReportBtn}
-                faceStyle={styles.fullscreenReportFace}
-              />
-
-              <CartoonButton
-                onPress={() => {
-                  setFullscreenVisible(false);
-                  handleOpenReportModal(activeMeme);
-                }}
-                bgColor="#EF4444"
-                icon={<Flag size={18} color="#FFFFFF" strokeWidth={2.6} />}
-                borderRadius={16}
-                shadowSize={3}
-                style={styles.fullscreenReportBtn}
-                faceStyle={styles.fullscreenReportFace}
-              />
-
-              <CartoonButton
-                label="Bu Meme'i Paylaş"
-                onPress={() => handleShareMeme(activeMeme)}
-                bgColor={CARTOON_COLORS.cyan}
-                icon={<Share2 size={18} color="#000000" strokeWidth={2.8} />}
-                borderRadius={20}
-                shadowSize={3.5}
-                style={styles.fullscreenShareBtn}
-                faceStyle={styles.fullscreenShareFace}
-              />
-            </View>
-          </View>
-          </>
-          )}
-        </View>
-      </Modal>
+        meme={activeMeme}
+        uploaderHandle={uploaderHandle}
+        isSaved={Boolean(activeMeme && savedMemeIds.includes(activeMeme.id))}
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        windowHeight={windowHeight}
+        onClose={() => setFullscreenVisible(false)}
+        onSelectTag={(tag) => {
+          setFullscreenVisible(false);
+          handleToggleTagFilter(tag);
+        }}
+        onOpenTagSuggest={(m) => {
+          setFullscreenVisible(false);
+          handleOpenTagSuggestModal(m);
+        }}
+        onToggleSave={(id) => onToggleSaveMeme && onToggleSaveMeme(id)}
+        onOpenReport={(m) => {
+          setFullscreenVisible(false);
+          handleOpenReportModal(m);
+        }}
+        onShare={handleShareMeme}
+      />
 
       {/* Report Meme Modal */}
-      <Modal
+      <ExploreReportModal
         visible={reportModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setReportModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[
-            styles.reportOverlay,
-            {
-              paddingTop: Math.max(insets.top + 12, 20),
-              paddingBottom: Math.max(insets.bottom + 12, 20),
-            },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setReportModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View style={styles.reportBadgeIcon}>
-                    <Flag size={16} color="#FFFFFF" strokeWidth={2.8} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reportModalTitle}>Meme'i Bildir</Text>
-                    <Text style={styles.reportModalSubtitle} numberOfLines={1}>
-                      {activeMeme?.title || ''}
-                    </Text>
-                  </View>
-                </View>
-
-                <Pressable
-                  onPress={() => setReportModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={true}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Text style={styles.reportSectionLabel}>Rapor Sebebi</Text>
-                <View style={styles.reasonsList}>
-                  {REPORT_REASONS.map((reason) => {
-                    const isSelected = selectedReason === reason;
-                    return (
-                      <Pressable
-                        key={reason}
-                        onPress={() => {
-                          setSelectedReason(reason);
-                          setReportError(null);
-                        }}
-                        style={[
-                          styles.reasonOptionRow,
-                          isSelected && styles.reasonOptionSelected,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.reasonRadioCircle,
-                            isSelected && styles.reasonRadioSelected,
-                          ]}
-                        >
-                          {isSelected && (
-                            <Check size={12} color="#000000" strokeWidth={3.5} />
-                          )}
-                        </View>
-                        <Text style={styles.reasonOptionText}>{reason}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={styles.reportSectionLabel}>Açıklama</Text>
-                <View style={styles.reportInputWrapper}>
-                  <TextInput
-                    value={reportDescription}
-                    onChangeText={(val) => {
-                      setReportDescription(val);
-                      setReportError(null);
-                    }}
-                    placeholder="Lütfen bildirim nedeninizi kısaca açıklayın..."
-                    placeholderTextColor="#777777"
-                    multiline
-                    numberOfLines={3}
-                    style={styles.reportTextArea}
-                  />
-                </View>
-
-                {reportError ? (
-                  <Text style={styles.reportErrorText}>{reportError}</Text>
-                ) : null}
-
-                <CartoonButton
-                  label="Raporu Gönder"
-                  onPress={handleSubmitReport}
-                  bgColor="#EF4444"
-                  textColor="#FFFFFF"
-                  icon={<Flag size={16} color="#FFFFFF" strokeWidth={2.6} />}
-                  borderRadius={18}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        memeTitle={activeMeme?.title || ''}
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        selectedReason={selectedReason}
+        description={reportDescription}
+        error={reportError}
+        onSelectReason={(reason) => {
+          setSelectedReason(reason);
+          setReportError(null);
+        }}
+        onChangeDescription={(val) => {
+          setReportDescription(val);
+          setReportError(null);
+        }}
+        onClose={() => setReportModalVisible(false)}
+        onSubmit={handleSubmitReport}
+      />
 
       {/* Suggest Tag Modal */}
-      <Modal
+      <ExploreTagSuggestModal
         visible={tagSuggestModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setTagSuggestModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[
-            styles.reportOverlay,
-            {
-              paddingTop: Math.max(insets.top + 12, 20),
-              paddingBottom: Math.max(insets.bottom + 12, 20),
-            },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setTagSuggestModalVisible(false)}
-          />
-          <View style={styles.reportCardWrapper}>
-            <View style={styles.reportCardShadow} pointerEvents="none" />
-            <View style={styles.reportCardBody}>
-              <View style={styles.reportHeaderRow}>
-                <View style={styles.reportHeaderTitleGroup}>
-                  <View
-                    style={[
-                      styles.reportBadgeIcon,
-                      { backgroundColor: CARTOON_COLORS.yellow },
-                    ]}
-                  >
-                    <Plus size={18} color="#000000" strokeWidth={3} />
-                  </View>
-                  <Text style={styles.reportModalTitle}>Etiket Öner</Text>
-                </View>
-
-                <Pressable
-                  onPress={() => setTagSuggestModalVisible(false)}
-                  style={styles.reportCloseBtn}
-                >
-                  <X size={18} color="#000000" strokeWidth={2.8} />
-                </Pressable>
-              </View>
-
-              <ScrollView
-                style={styles.reportScrollArea}
-                contentContainerStyle={styles.reportScrollContent}
-                showsVerticalScrollIndicator={true}
-                keyboardShouldPersistTaps="handled"
-              >
-                <View style={styles.suggestInfoBanner}>
-                  <CartoonCornerGloss size="xs" top={2} left={3} />
-                  <Info size={18} color="#000000" strokeWidth={2.6} />
-                  <Text style={styles.suggestInfoText}>
-                    Önerdiğiniz etiketler sistem tarafından incelenip
-                    onaylandığında bu meme'e dahil edilecektir.
-                  </Text>
-                </View>
-
-                <Text style={styles.reportSectionLabel}>
-                  Önerilen Etiketler ({suggestedTagsList.length})
-                </Text>
-
-                {suggestedTagsList.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.suggestedModalTagsScroll}
-                    contentContainerStyle={styles.suggestedModalTagsRow}
-                  >
-                    {suggestedTagsList.map((tag, idx) => (
-                      <View key={tag} style={styles.suggestedModalChipWrap}>
-                        <View style={styles.suggestedModalChipShadow} />
-                        <View
-                          style={[
-                            styles.suggestedModalChipFace,
-                            {
-                              backgroundColor:
-                                idx % 2 === 0
-                                  ? CARTOON_COLORS.pastelYellow
-                                  : CARTOON_COLORS.pastelGreen,
-                            },
-                          ]}
-                        >
-                          <CartoonCornerGloss size="xs" top={2} left={3} />
-                          <Text style={styles.suggestedModalChipText}>
-                            #{tag}
-                          </Text>
-                          <Pressable
-                            onPress={() => handleRemoveSuggestedTag(tag)}
-                            style={styles.suggestedModalChipRemove}
-                          >
-                            <X size={12} color="#000000" strokeWidth={3} />
-                          </Pressable>
-                        </View>
-                      </View>
-                    ))}
-                  </ScrollView>
-                ) : (
-                  <Text style={styles.suggestEmptyHint}>
-                    Henüz etiket eklemediniz. Aşağıdan yazıp "+" butonuna
-                    basabilirsiniz.
-                  </Text>
-                )}
-
-                <Text style={styles.reportSectionLabel}>Yeni Etiket Ekle</Text>
-                <View style={styles.suggestInputRow}>
-                  <View style={styles.suggestInputBox}>
-                    <CartoonCornerGloss size="xs" top={2} left={4} />
-                    <Text style={styles.suggestHashPrefix}>#</Text>
-                    <TextInput
-                      value={suggestTagInput}
-                      onChangeText={(val) => {
-                        setSuggestTagInput(val);
-                        setSuggestTagError(null);
-                      }}
-                      placeholder="komik, tepki, kedi..."
-                      placeholderTextColor="#777777"
-                      style={styles.suggestTextInput}
-                      returnKeyType="done"
-                      onSubmitEditing={handleAddSuggestedTag}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                    />
-                  </View>
-
-                  <CartoonButton
-                    label="Ekle"
-                    onPress={handleAddSuggestedTag}
-                    bgColor={CARTOON_COLORS.yellow}
-                    icon={<Plus size={16} color="#000000" strokeWidth={3} />}
-                    borderRadius={16}
-                    shadowSize={2.5}
-                    style={styles.suggestAddBtn}
-                    faceStyle={styles.suggestAddBtnFace}
-                  />
-                </View>
-
-                {suggestTagError ? (
-                  <Text style={styles.reportErrorText}>{suggestTagError}</Text>
-                ) : null}
-
-                <CartoonButton
-                  label="Önerileri Gönder"
-                  onPress={handleSubmitTagSuggestions}
-                  bgColor={CARTOON_COLORS.green}
-                  textColor="#000000"
-                  icon={<Check size={18} color="#000000" strokeWidth={3} />}
-                  borderRadius={18}
-                  shadowSize={3}
-                  style={styles.reportSubmitBtn}
-                  faceStyle={styles.reportSubmitFace}
-                />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        suggestedTags={suggestedTagsList}
+        tagInput={suggestTagInput}
+        error={suggestTagError}
+        onChangeTagInput={(val) => {
+          setSuggestTagInput(val);
+          setSuggestTagError(null);
+        }}
+        onAddTag={handleAddSuggestedTag}
+        onRemoveTag={handleRemoveSuggestedTag}
+        onClose={() => setTagSuggestModalVisible(false)}
+        onSubmit={handleSubmitTagSuggestions}
+      />
 
       {/* Cartoon 3D Bottom Navigation Bar with activeTab="explore" */}
       <BottomNavBar activeTab="explore" onTabPress={onTabPress} isAdmin={isAdmin} />
@@ -1663,95 +970,6 @@ const styles = StyleSheet.create({
     width: '48.2%',
     flexDirection: 'column',
   },
-  pinItemContainer: {
-    width: '100%',
-    marginBottom: 16,
-  },
-  pinCardWrapper: {
-    width: '100%',
-  },
-  pinCardInner: {
-    width: '100%',
-    backgroundColor: '#0F172A',
-  },
-  pinCardImage: {
-    width: '100%',
-  },
-  pinTopRightUploader: {
-    position: 'absolute',
-    top: 7,
-    right: 9,
-    maxWidth: '82%',
-  },
-  pinUploaderText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 10.5,
-    color: '#FFFFFF',
-    textShadowColor: '#000000',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
-  pinUploaderStroke: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    color: '#000000',
-  },
-  pinBottomLeftRating: {
-    position: 'absolute',
-    bottom: 7,
-    left: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'transparent',
-  },
-  pinRatingTextWrap: {
-    position: 'relative',
-  },
-  pinRatingText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 11.5,
-    color: '#FFFFFF',
-    textShadowColor: '#000000',
-    textShadowOffset: { width: 0, height: 1.5 },
-    textShadowRadius: 2.5,
-  },
-  pinRatingStroke: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    color: '#000000',
-  },
-  pinFooterBlock: {
-    marginTop: 6,
-    paddingHorizontal: 3,
-  },
-  pinTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  pinTitleText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 12.5,
-    color: '#0F172A',
-  },
-  pinMoreDotsBtn: {
-    paddingHorizontal: 2,
-    paddingVertical: 1,
-  },
-  pinMiniShareBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: CARTOON_COLORS.cyan,
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   emptyStateWrapper: {
     width: '100%',
     maxWidth: 366,
@@ -1773,502 +991,5 @@ const styles = StyleSheet.create({
     color: '#334155',
     textAlign: 'center',
     marginTop: 4,
-  },
-  detailPopupWrapper: {
-    width: '100%',
-    maxWidth: 350,
-    position: 'relative',
-    zIndex: 2,
-  },
-  detailPopupBody: {
-    position: 'relative',
-    zIndex: 2,
-    backgroundColor: '#FFFDF7',
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#000000',
-    padding: 16,
-  },
-  detailHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    marginBottom: 10,
-  },
-  detailModalTitle: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 17,
-    lineHeight: 22,
-    color: '#000000',
-  },
-  detailUploaderSub: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 12.5,
-    color: '#475569',
-  },
-  detailRandomMiniBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: CARTOON_COLORS.yellow,
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailMediaCardWrap: {
-    width: '100%',
-    marginBottom: 10,
-  },
-  detailMediaCardInner: {
-    width: '100%',
-    height: 215,
-    backgroundColor: '#0F172A',
-  },
-  detailMediaImage: {
-    width: '100%',
-    height: 215,
-  },
-  detailActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-    paddingHorizontal: 2,
-  },
-  detailTagsScroll: {
-    width: '100%',
-    flexGrow: 0,
-  },
-  expandHintIcon: {
-    position: 'absolute',
-    bottom: 10,
-    right: 10,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  footerActionsGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  shareCartoonBtn: {
-    alignSelf: 'center',
-  },
-  shareCartoonFace: {
-    height: 36,
-    paddingVertical: 0,
-    paddingHorizontal: 13,
-    borderWidth: 2.5,
-  },
-  shareCartoonBtnText: {
-    fontSize: 12.5,
-  },
-  reportIconBtn: {
-    alignSelf: 'center',
-  },
-  reportIconFace: {
-    width: 36,
-    height: 36,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    borderWidth: 2.5,
-  },
-  fullscreenBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(10, 15, 28, 0.94)',
-    justifyContent: 'space-between',
-  },
-  fullscreenTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    gap: 12,
-  },
-  fullscreenTitleBlock: {
-    flex: 1,
-  },
-  fullscreenTitleText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 20,
-    color: '#FFFFFF',
-  },
-  fullscreenSubText: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 14,
-    color: CARTOON_COLORS.yellow,
-    marginTop: 2,
-  },
-  fullscreenCloseBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: CARTOON_COLORS.pink,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fullscreenMediaArea: {
-    flex: 1,
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  fullscreenImage: {
-    width: '100%',
-  },
-  fullscreenBottomBar: {
-    width: '100%',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    gap: 12,
-  },
-  fullscreenTagsScroll: {
-    width: '100%',
-    maxWidth: 360,
-    flexGrow: 0,
-  },
-  fullscreenTagsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 4,
-    paddingVertical: 4,
-  },
-  fullscreenActionRow: {
-    width: '100%',
-    maxWidth: 360,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  fullscreenReportBtn: {
-    flexShrink: 0,
-  },
-  fullscreenReportFace: {
-    width: 44,
-    height: 44,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    borderWidth: 2.5,
-  },
-  fullscreenShareBtn: {
-    flex: 1,
-  },
-  fullscreenShareFace: {
-    width: '100%',
-    height: 44,
-    paddingVertical: 0,
-  },
-  reportOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(10, 15, 28, 0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  reportCardWrapper: {
-    width: '100%',
-    maxWidth: 350,
-    maxHeight: '100%',
-    flexShrink: 1,
-    position: 'relative',
-    zIndex: 2,
-  },
-  reportCardShadow: {
-    position: 'absolute',
-    top: 5,
-    left: 5,
-    width: '100%',
-    height: '100%',
-    borderRadius: 24,
-    backgroundColor: '#000000',
-    zIndex: 1,
-  },
-  reportCardBody: {
-    position: 'relative',
-    zIndex: 2,
-    maxHeight: '100%',
-    flexShrink: 1,
-    backgroundColor: '#FFFDF7',
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#000000',
-    padding: 18,
-  },
-  reportScrollArea: {
-    flexShrink: 1,
-  },
-  reportScrollContent: {
-    paddingRight: 5,
-    paddingBottom: 10,
-  },
-  reportHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  reportHeaderTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    paddingRight: 8,
-  },
-  reportBadgeIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#EF4444',
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reportModalTitle: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 20,
-    color: '#000000',
-  },
-  reportModalSubtitle: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 12.5,
-    color: '#475569',
-    marginTop: 1,
-  },
-  reportCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: CARTOON_COLORS.pastelPink,
-    borderWidth: 2,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reportSectionLabel: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 14,
-    color: '#000000',
-    marginBottom: 6,
-  },
-  reasonsList: {
-    gap: 6,
-    marginBottom: 12,
-  },
-  reasonOptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  reasonOptionSelected: {
-    backgroundColor: CARTOON_COLORS.pastelYellow,
-  },
-  reasonRadioCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#000000',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reasonRadioSelected: {
-    backgroundColor: CARTOON_COLORS.yellow,
-  },
-  reasonOptionText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 13,
-    color: '#000000',
-    flex: 1,
-  },
-  reportInputWrapper: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 10,
-  },
-  reportTextArea: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 14,
-    color: '#000000',
-    minHeight: 68,
-    textAlignVertical: 'top',
-  },
-  reportErrorText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 12,
-    color: '#DC2626',
-    marginBottom: 8,
-  },
-  reportSubmitBtn: {
-    width: '100%',
-    marginTop: 4,
-    marginBottom: 4,
-  },
-  reportSubmitFace: {
-    width: '100%',
-    height: 44,
-    paddingVertical: 0,
-    borderWidth: 2.5,
-  },
-  suggestPlusCartoonBtn: {
-    alignSelf: 'center',
-    marginBottom: 4,
-    marginRight: 4,
-  },
-  suggestPlusCartoonFace: {
-    width: 34,
-    height: 29,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    borderWidth: 2.5,
-  },
-  suggestInfoBanner: {
-    position: 'relative',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: CARTOON_COLORS.pastelBlue,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 14,
-  },
-  suggestInfoText: {
-    flex: 1,
-    ...CARTOON_FONTS.bold,
-    fontSize: 12.5,
-    color: '#000000',
-    lineHeight: 17,
-  },
-  suggestedModalTagsScroll: {
-    width: '100%',
-    flexGrow: 0,
-    marginBottom: 12,
-  },
-  suggestedModalTagsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 2,
-    paddingVertical: 4,
-  },
-  suggestedModalChipWrap: {
-    position: 'relative',
-    marginBottom: 2,
-  },
-  suggestedModalChipShadow: {
-    position: 'absolute',
-    top: 3,
-    left: 3,
-    width: '100%',
-    height: '100%',
-    borderRadius: 16,
-    backgroundColor: '#000000',
-    zIndex: 1,
-  },
-  suggestedModalChipFace: {
-    position: 'relative',
-    zIndex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#000000',
-    borderRadius: 16,
-    paddingLeft: 10,
-    paddingRight: 7,
-    paddingVertical: 4,
-    gap: 5,
-  },
-  suggestedModalChipText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 13,
-    color: '#000000',
-  },
-  suggestedModalChipRemove: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: 'rgba(255, 255, 255, 0.75)',
-    borderWidth: 1.5,
-    borderColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  suggestEmptyHint: {
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 12.5,
-    color: '#64748B',
-    marginBottom: 10,
-  },
-  suggestInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    width: '100%',
-    marginBottom: 12,
-  },
-  suggestInputBox: {
-    position: 'relative',
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    height: 44,
-  },
-  suggestHashPrefix: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 16,
-    color: '#8B5CF6',
-    marginRight: 4,
-    includeFontPadding: false,
-    textAlignVertical: 'center',
-  },
-  suggestTextInput: {
-    flex: 1,
-    ...CARTOON_FONTS.semiBold,
-    fontSize: 14,
-    color: '#000000',
-    paddingVertical: 0,
-    height: '100%',
-    includeFontPadding: false,
-    textAlignVertical: 'center',
-  },
-  suggestAddBtn: {
-    alignSelf: 'center',
-    flexShrink: 0,
-  },
-  suggestAddBtnFace: {
-    height: 44,
-    paddingVertical: 0,
-    paddingHorizontal: 12,
-    borderWidth: 2.5,
   },
 });

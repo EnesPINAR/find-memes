@@ -490,7 +490,9 @@ export class AdminService {
         },
       }),
       this.prisma.suggestedTag.findMany({
-        where: { status: RequestStatus.APPROVED },
+        where: {
+          status: { in: [RequestStatus.APPROVED, RequestStatus.REJECTED] },
+        },
         orderBy: { updatedAt: 'desc' },
         include: {
           meme: {

@@ -1720,7 +1720,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 ))
               )
             ) : activeAdminTab === 'added_tags' ? (
-              /* ================= EKLENEN ETİKETLER GEÇMİŞİ ================= */
+              /* ================= EKLENEN / REDDEDİLEN ETİKETLER GEÇMİŞİ ================= */
               (!adminHistory?.addedTags || adminHistory.addedTags.length === 0) ? (
                 <CartoonCard
                   borderRadius={20}
@@ -1729,48 +1729,79 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={styles.emptyStateWrapper}
                   contentStyle={styles.emptyStateCard}
                 >
-                  <Text style={styles.emptyStateTitle}>Henüz Eklenen Etiket Kaydı Yok!</Text>
-                  <Text style={styles.emptyStateDesc}>Onaylanan etiket önerileri eklenme zamanıyla burada tutulur.</Text>
+                  <Text style={styles.emptyStateTitle}>Henüz Etiket İşlem Kaydı Yok!</Text>
+                  <Text style={styles.emptyStateDesc}>Onaylanan ve reddedilen etiket önerileri işlem zamanıyla burada tutulur.</Text>
                 </CartoonCard>
               ) : (
-                adminHistory.addedTags.map((item) => (
-                  <CartoonCard
-                    key={item.id}
-                    borderRadius={20}
-                    shadowOffset={4}
-                    bgColor="#FFFFFF"
-                    style={styles.historyCardWrapper}
-                    contentStyle={styles.historyCardContent}
-                  >
-                    <View style={styles.historyRow}>
-                      {renderAdminHistoryThumb(
-                        item.meme.mediaUrl,
-                        (item.meme as any).thumbnailUrl,
-                        item.meme.title
-                      )}
-                      <View style={styles.historyInfo}>
-                        <View style={styles.historyBadgeRow}>
-                          <View style={[styles.historyStatusPill, { backgroundColor: '#E0F2FE', borderColor: '#7DD3FC' }]}>
-                            <Tag size={12} color="#0284C7" strokeWidth={2.6} />
-                            <Text style={[styles.historyStatusText, { color: '#0284C7' }]}>Etiket Eklendi</Text>
+                adminHistory.addedTags.map((item) => {
+                  const isApproved = item.status === 'APPROVED';
+                  return (
+                    <CartoonCard
+                      key={item.id}
+                      borderRadius={20}
+                      shadowOffset={4}
+                      bgColor="#FFFFFF"
+                      style={styles.historyCardWrapper}
+                      contentStyle={styles.historyCardContent}
+                    >
+                      <View style={styles.historyRow}>
+                        {renderAdminHistoryThumb(
+                          item.meme.mediaUrl,
+                          (item.meme as any).thumbnailUrl,
+                          item.meme.title
+                        )}
+                        <View style={styles.historyInfo}>
+                          <View style={styles.historyBadgeRow}>
+                            <View
+                              style={[
+                                styles.historyStatusPill,
+                                isApproved
+                                  ? { backgroundColor: '#E0F2FE', borderColor: '#7DD3FC' }
+                                  : { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' },
+                              ]}
+                            >
+                              <Tag size={12} color={isApproved ? '#0284C7' : '#DC2626'} strokeWidth={2.6} />
+                              <Text
+                                style={[
+                                  styles.historyStatusText,
+                                  { color: isApproved ? '#0284C7' : '#DC2626' },
+                                ]}
+                              >
+                                {isApproved ? 'Etiket Eklendi' : 'Etiket Reddedildi'}
+                              </Text>
+                            </View>
+                          </View>
+                          <View
+                            style={[
+                              styles.tagHighlightRow,
+                              !isApproved && { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.tagHighlightText,
+                                !isApproved && { color: '#B91C1C' },
+                              ]}
+                            >
+                              #{item.tagName}
+                            </Text>
+                          </View>
+                          <Text style={styles.historyTitle} numberOfLines={1}>{item.meme.title}</Text>
+                          <View style={styles.historyMetaRow}>
+                            <User size={12} color="#64748B" />
+                            <Text style={styles.historyMetaText}>Öneren: @{item.user.username}</Text>
+                          </View>
+                          <View style={styles.historyDateRow}>
+                            <Clock size={12} color={isApproved ? '#0284C7' : '#DC2626'} />
+                            <Text style={styles.historyDateText}>
+                              {isApproved ? 'Eklenme Zamanı' : 'Reddedilme Zamanı'}: {formatActionDateTime(item.updatedAt)}
+                            </Text>
                           </View>
                         </View>
-                        <View style={styles.tagHighlightRow}>
-                          <Text style={styles.tagHighlightText}>#{item.tagName}</Text>
-                        </View>
-                        <Text style={styles.historyTitle} numberOfLines={1}>{item.meme.title}</Text>
-                        <View style={styles.historyMetaRow}>
-                          <User size={12} color="#64748B" />
-                          <Text style={styles.historyMetaText}>Öneren: @{item.user.username}</Text>
-                        </View>
-                        <View style={styles.historyDateRow}>
-                          <Clock size={12} color="#0284C7" />
-                          <Text style={styles.historyDateText}>Eklenme Zamanı: {formatActionDateTime(item.updatedAt)}</Text>
-                        </View>
                       </View>
-                    </View>
-                  </CartoonCard>
-                ))
+                    </CartoonCard>
+                  );
+                })
               )
             ) : (
                 /* ================= RAPORLARIN GEÇMİŞİ ================= */

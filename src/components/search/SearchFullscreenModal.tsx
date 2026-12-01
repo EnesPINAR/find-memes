@@ -1,0 +1,282 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  Image,
+  Modal,
+  Platform,
+  StyleSheet,
+} from 'react-native';
+import { Bookmark, Flag, Plus, Share2, X } from 'lucide-react-native';
+import {
+  CartoonButton,
+  CartoonBadge,
+  CartoonCornerGloss,
+  CARTOON_COLORS,
+  CARTOON_FONTS,
+} from '../cartoon/CartoonUI';
+import { MemeItem } from '../../types/meme';
+import { exploreModalStyles } from '../explore/exploreModalStyles';
+
+interface SearchFullscreenModalProps {
+  visible: boolean;
+  meme: MemeItem;
+  uploaderHandle: string;
+  isSaved: boolean;
+  insetTop: number;
+  insetBottom: number;
+  windowHeight: number;
+  onClose: () => void;
+  onSelectTag: (tag: string) => void;
+  onOpenTagSuggest: () => void;
+  onToggleSave: () => void;
+  onOpenReport: () => void;
+  onShare: () => void;
+}
+
+export const SearchFullscreenModal: React.FC<SearchFullscreenModalProps> = ({
+  visible,
+  meme,
+  uploaderHandle,
+  isSaved,
+  insetTop,
+  insetBottom,
+  windowHeight,
+  onClose,
+  onSelectTag,
+  onOpenTagSuggest,
+  onToggleSave,
+  onOpenReport,
+  onShare,
+}) => {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <View style={styles.fullscreenBackdrop}>
+        {/* Top Bar in Fullscreen Popup */}
+        <View
+          style={[
+            styles.fullscreenTopBar,
+            { paddingTop: Math.max(insetTop + 8, 24) },
+          ]}
+        >
+          <View style={styles.fullscreenTitleBlock}>
+            <Text style={styles.fullscreenTitleText} numberOfLines={1}>
+              {meme.title}
+            </Text>
+            <Text style={styles.fullscreenSubText} numberOfLines={1}>
+              {uploaderHandle}
+            </Text>
+          </View>
+
+          <Pressable onPress={onClose} style={styles.fullscreenCloseBtn}>
+            <CartoonCornerGloss size="sm" top={2} left={3} />
+            <X size={22} color="#000000" strokeWidth={3} />
+          </Pressable>
+        </View>
+
+        {/* Center Full-Screen Media Area */}
+        <Pressable style={styles.fullscreenMediaArea} onPress={onClose}>
+          {meme.mediaType === 'video' && Platform.OS === 'web' ? (
+            React.createElement('video', {
+              src: meme.imageUrl,
+              style: {
+                width: '100%',
+                maxHeight: windowHeight * 0.72,
+                objectFit: 'contain',
+              },
+              controls: true,
+              autoPlay: true,
+              loop: true,
+              playsInline: true,
+            })
+          ) : (
+            <Image
+              source={{ uri: meme.imageUrl }}
+              style={[
+                styles.fullscreenImage,
+                { height: windowHeight * 0.68 },
+              ]}
+              resizeMode="contain"
+            />
+          )}
+        </Pressable>
+
+        {/* Bottom Bar in Fullscreen Popup */}
+        <View
+          style={[
+            styles.fullscreenBottomBar,
+            { paddingBottom: Math.max(insetBottom + 16, 24) },
+          ]}
+        >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.fullscreenTagsScroll}
+            contentContainerStyle={styles.fullscreenTagsRow}
+          >
+            {(meme.tags || []).map((tag, idx) => (
+              <CartoonBadge
+                key={`fs-${tag}`}
+                tag={tag}
+                index={idx}
+                onPress={() => onSelectTag(tag)}
+              />
+            ))}
+
+            <CartoonButton
+              onPress={onOpenTagSuggest}
+              bgColor={CARTOON_COLORS.yellow}
+              icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
+              borderRadius={14}
+              shadowSize={2.5}
+              style={exploreModalStyles.suggestPlusCartoonBtn}
+              faceStyle={exploreModalStyles.suggestPlusCartoonFace}
+            />
+          </ScrollView>
+
+          <View style={styles.fullscreenActionRow}>
+            <CartoonButton
+              onPress={onToggleSave}
+              bgColor={isSaved ? CARTOON_COLORS.green : CARTOON_COLORS.yellow}
+              icon={
+                <Bookmark
+                  size={18}
+                  color="#000000"
+                  fill={isSaved ? '#000000' : 'none'}
+                  strokeWidth={2.8}
+                />
+              }
+              borderRadius={16}
+              shadowSize={2.5}
+              style={styles.fullscreenReportBtn}
+              faceStyle={styles.fullscreenReportFace}
+            />
+
+            <CartoonButton
+              onPress={onOpenReport}
+              bgColor="#EF4444"
+              icon={<Flag size={18} color="#FFFFFF" strokeWidth={2.6} />}
+              borderRadius={16}
+              shadowSize={2.5}
+              style={styles.fullscreenReportBtn}
+              faceStyle={styles.fullscreenReportFace}
+            />
+
+            <CartoonButton
+              label="Meme'i Paylaş"
+              onPress={onShare}
+              bgColor={CARTOON_COLORS.cyan}
+              icon={<Share2 size={18} color="#000000" strokeWidth={2.8} />}
+              borderRadius={20}
+              shadowSize={3.5}
+              style={styles.fullscreenShareBtn}
+              faceStyle={styles.fullscreenShareFace}
+            />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  fullscreenBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 15, 28, 0.94)',
+    justifyContent: 'space-between',
+  },
+  fullscreenTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    gap: 12,
+  },
+  fullscreenTitleBlock: {
+    flex: 1,
+  },
+  fullscreenTitleText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 20,
+    color: '#FFFFFF',
+  },
+  fullscreenSubText: {
+    ...CARTOON_FONTS.semiBold,
+    fontSize: 14,
+    color: CARTOON_COLORS.yellow,
+    marginTop: 2,
+  },
+  fullscreenCloseBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: CARTOON_COLORS.pink,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullscreenMediaArea: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  fullscreenImage: {
+    width: '100%',
+  },
+  fullscreenBottomBar: {
+    width: '100%',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 12,
+  },
+  fullscreenTagsScroll: {
+    width: '100%',
+    maxWidth: 360,
+    flexGrow: 0,
+  },
+  fullscreenTagsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+  },
+  fullscreenActionRow: {
+    width: '100%',
+    maxWidth: 360,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  fullscreenReportBtn: {
+    flexShrink: 0,
+  },
+  fullscreenReportFace: {
+    width: 44,
+    height: 44,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    borderWidth: 2.5,
+  },
+  fullscreenShareBtn: {
+    flex: 1,
+  },
+  fullscreenShareFace: {
+    width: '100%',
+    height: 44,
+    paddingVertical: 0,
+  },
+});
