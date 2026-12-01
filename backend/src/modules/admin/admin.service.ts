@@ -110,6 +110,20 @@ export class AdminService {
           });
         }
       }
+
+      if (meme.uploaderId) {
+        const finalTitle = dto?.title ? dto.title.trim() : meme.title;
+        await tx.notification.create({
+          data: {
+            userId: meme.uploaderId,
+            type: 'meme_approved',
+            title: 'Meme’in Onaylandı ve Yayında! 🎉',
+            message: `"${finalTitle}" başlıklı meme’in moderatör onayından geçti ve keşfette yayınlandı.`,
+            targetType: 'meme',
+            targetId: meme.id,
+          },
+        });
+      }
     });
 
     return {
@@ -163,6 +177,8 @@ export class AdminService {
             id: true,
             title: true,
             mediaUrl: true,
+            thumbnailUrl: true,
+            mediaType: true,
             aspectRatio: true,
             status: true,
             rating: true,
@@ -260,6 +276,8 @@ export class AdminService {
             id: true,
             title: true,
             mediaUrl: true,
+            thumbnailUrl: true,
+            mediaType: true,
           },
         },
         user: {
@@ -345,7 +363,7 @@ export class AdminService {
   // ==================== REPORTS ====================
 
   async getReports(status?: ReportStatus) {
-    return this.prisma.report.findMany({
+    const reports = await this.prisma.report.findMany({
       where: status ? { status } : undefined,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -354,7 +372,14 @@ export class AdminService {
             id: true,
             title: true,
             mediaUrl: true,
+            thumbnailUrl: true,
+            mediaType: true,
             status: true,
+            tags: {
+              include: {
+                tag: { select: { name: true } },
+              },
+            },
           },
         },
         reporter: {
@@ -366,6 +391,19 @@ export class AdminService {
         },
       },
     });
+
+    return reports.map((r) => ({
+      ...r,
+      meme: {
+        id: r.meme.id,
+        title: r.meme.title,
+        mediaUrl: r.meme.mediaUrl,
+        thumbnailUrl: r.meme.thumbnailUrl,
+        mediaType: r.meme.mediaType,
+        status: r.meme.status,
+        tags: r.meme.tags?.map((t) => t.tag.name) || [],
+      },
+    }));
   }
 
   async updateReportStatus(
@@ -396,6 +434,59 @@ export class AdminService {
     return {
       message: `Şikayet durumu "${status}" olarak güncellendi`,
       report: updated,
+    };
+  }
+
+  async removeReportedMeme(reportId: string) {
+    const report = await this.prisma.report.findUnique({
+      where: { id: reportId },
+      include: { meme: true },
+    });
+
+    if (!report) {
+      throw new NotFoundException('Şikayet bulunamadı');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.meme.update({
+        where: { id: report.memeId },
+        data: { status: MemeStatus.DELETED },
+      });
+
+      const updatedDescription = `${report.description ? report.description + ' | ' : ''}[Aksiyon: Meme yayından kaldırıldı]`;
+      await tx.report.update({
+        where: { id: reportId },
+        data: {
+          status: ReportStatus.RESOLVED,
+          description: updatedDescription,
+        },
+      });
+
+      await tx.report.updateMany({
+        where: {
+          memeId: report.memeId,
+          status: ReportStatus.PENDING,
+          id: { not: reportId },
+        },
+        data: { status: ReportStatus.RESOLVED },
+      });
+
+      if (report.meme?.uploaderId) {
+        await tx.notification.create({
+          data: {
+            userId: report.meme.uploaderId,
+            type: 'meme_rejected',
+            title: 'Meme’in Yayından Kaldırıldı',
+            message: `"${report.meme.title}" başlıklı meme’in topluluk raporu ("${report.reason}") incelemesi sonucunda yayından kaldırıldı.`,
+            targetType: 'meme',
+            targetId: report.memeId,
+          },
+        });
+      }
+    });
+
+    return {
+      message: 'Meme yayından kaldırıldı ve şikayet çözüldü olarak kapatıldı.',
     };
   }
 

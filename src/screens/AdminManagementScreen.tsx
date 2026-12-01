@@ -8,8 +8,6 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
-  Animated,
-  PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -21,6 +19,10 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
+import {
+  CartoonSegmentedTabs,
+  CartoonSegmentedTabItem,
+} from '../components/cartoon/CartoonSegmentedTabs';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
 import { AdminUploadRequestsTab } from '../components/admin/AdminUploadRequestsTab';
 import { AdminDeleteRequestsTab } from '../components/admin/AdminDeleteRequestsTab';
@@ -86,15 +88,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   visibleTabsRef.current = visibleTabs;
 
   // Active Tab & TabsPicker State
-  const [activeTab, setActiveTab] = useState<AdminTab>('delete_requests');
+  const initialTab: AdminTab = visibleTabs.includes('delete_requests')
+    ? 'delete_requests'
+    : visibleTabs[0] || 'delete_requests';
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [pageScrollEnabled, setPageScrollEnabled] = useState(true);
-
-  const tabAnim = useRef(new Animated.Value(1)).current; // default to delete_requests (idx: 1)
-  const activeTabRef = useRef<AdminTab>('delete_requests');
-  const touchDownTabRef = useRef<AdminTab>('delete_requests');
-  const dragStartIdxRef = useRef(1);
-  const [segmentsWidth, setSegmentsWidth] = useState(0);
-  const segmentsWidthRef = useRef(0);
 
   // Data states
   const [deleteRequests, setDeleteRequests] = useState<AdminDeleteRequest[]>([]);
@@ -143,140 +141,127 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [manageAdminsModalVisible, setManageAdminsModalVisible] = useState(false);
 
   // Tabs navigation
-  const switchTab = useCallback(
-    (nextTab: AdminTab) => {
-      const targetIdx = visibleTabsRef.current.indexOf(nextTab);
-      if (targetIdx === -1) return;
-      activeTabRef.current = nextTab;
-      touchDownTabRef.current = nextTab;
-      setActiveTab(nextTab);
-
-      Animated.spring(tabAnim, {
-        toValue: targetIdx,
-        useNativeDriver: true,
-        friction: 8,
-        tension: 80,
-      }).start();
-    },
-    [tabAnim]
-  );
+  const switchTab = useCallback((nextTab: AdminTab) => {
+    setActiveTab(nextTab);
+  }, []);
 
   useEffect(() => {
     if (visibleTabs.length === 0) return;
-    const currentIdx = visibleTabs.indexOf(activeTab);
-    if (currentIdx === -1) {
-      switchTab(visibleTabs[0]);
-    } else {
-      tabAnim.setValue(currentIdx);
+    if (!visibleTabs.includes(activeTab)) {
+      setActiveTab(visibleTabs[0]);
     }
-  }, [visibleTabs, activeTab, switchTab, tabAnim]);
+  }, [visibleTabs, activeTab]);
 
-  // PanResponder matching ProfileScreen exactly
-  const pickerPanResponder = useMemo(
+  const segmentedTabs = useMemo<CartoonSegmentedTabItem<AdminTab>[]>(
     () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) =>
-          visibleTabsRef.current.length > 1 &&
-          Math.abs(gestureState.dx) > 7 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onMoveShouldSetPanResponderCapture: (_, gestureState) =>
-          visibleTabsRef.current.length > 1 &&
-          Math.abs(gestureState.dx) > 7 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onPanResponderTerminationRequest: () => false,
-        onShouldBlockNativeResponder: () => true,
-        onPanResponderGrant: () => {
-          setPageScrollEnabled(false);
-          const tabs = visibleTabsRef.current;
-          const startTab = touchDownTabRef.current || activeTabRef.current;
-          const startIdx = tabs.indexOf(startTab);
-          dragStartIdxRef.current = startIdx >= 0 ? startIdx : 0;
-          tabAnim.stopAnimation();
-          tabAnim.setValue(dragStartIdxRef.current);
-          if (startTab !== activeTabRef.current) {
-            activeTabRef.current = startTab;
-            setActiveTab(startTab);
-          }
-        },
-        onPanResponderMove: (_, gestureState) => {
-          const tabs = visibleTabsRef.current;
-          if (tabs.length <= 1) return;
-          const totalW = segmentsWidthRef.current || 320;
-          const segW = totalW / tabs.length;
-          const currentIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const clampedIdx = Math.max(0, Math.min(tabs.length - 1, currentIdx));
-          tabAnim.setValue(clampedIdx);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          setPageScrollEnabled(true);
-          const tabs = visibleTabsRef.current;
-          if (tabs.length === 0) return;
-          const totalW = segmentsWidthRef.current || 320;
-          const segW = totalW / tabs.length;
-          const rawIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const snappedIdx = Math.round(Math.max(0, Math.min(tabs.length - 1, rawIdx)));
-          switchTab(tabs[snappedIdx]);
-        },
-        onPanResponderTerminate: () => {
-          setPageScrollEnabled(true);
-          const tabs = visibleTabsRef.current;
-          if (tabs.length === 0) return;
-          const currentIdx = tabs.indexOf(activeTabRef.current);
-          switchTab(tabs[currentIdx >= 0 ? currentIdx : 0]);
-        },
+      visibleTabs.map((tabKey) => {
+        if (tabKey === 'upload_requests') {
+          return {
+            key: tabKey,
+            label: 'Ekleme',
+            countText: pendingUploads.length,
+            activeColor: CARTOON_COLORS.green,
+          };
+        }
+        if (tabKey === 'delete_requests') {
+          return {
+            key: tabKey,
+            label: 'Silme',
+            countText: deleteRequests.length,
+            activeColor: '#F87171',
+          };
+        }
+        if (tabKey === 'suggested_tags') {
+          return {
+            key: tabKey,
+            label: 'Etiket',
+            countText: suggestedTags.length,
+            activeColor: CARTOON_COLORS.cyan,
+          };
+        }
+        return {
+          key: tabKey,
+          label: 'Rapor',
+          countText: reports.length,
+          activeColor: CARTOON_COLORS.yellow,
+        };
       }),
-    [switchTab, tabAnim]
+    [
+      visibleTabs,
+      pendingUploads.length,
+      deleteRequests.length,
+      suggestedTags.length,
+      reports.length,
+    ]
   );
+
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const onRefreshUserProfileRef = useRef(onRefreshUserProfile);
+  onRefreshUserProfileRef.current = onRefreshUserProfile;
+  const isFetchingAdminRef = useRef(false);
 
   // Load Data
   const loadAdminData = useCallback(async () => {
+    if (isFetchingAdminRef.current) return;
+    isFetchingAdminRef.current = true;
     try {
       const freshProfile = await usersApi.getProfile().catch(() => null);
-      if (freshProfile && onRefreshUserProfile) {
-        onRefreshUserProfile(freshProfile);
+      const prevUser = currentUserRef.current;
+      if (freshProfile && onRefreshUserProfileRef.current) {
+        const hasProfileChanged =
+          !prevUser ||
+          prevUser.role !== freshProfile.role ||
+          prevUser.username !== freshProfile.username ||
+          prevUser.fullName !== freshProfile.fullName ||
+          prevUser.avatarEmoji !== freshProfile.avatarEmoji ||
+          prevUser.avatarBg !== freshProfile.avatarBg ||
+          JSON.stringify(prevUser.adminPermissions ?? null) !==
+            JSON.stringify(freshProfile.adminPermissions ?? null);
+
+        if (hasProfileChanged) {
+          onRefreshUserProfileRef.current(freshProfile);
+        }
       }
-      const effectivePerms = getEffectiveAdminPermissions(freshProfile || currentUser);
+      const effectivePerms = getEffectiveAdminPermissions(freshProfile || prevUser);
 
       const [pendingData, deleteData, tagsData, reportsData] = await Promise.all([
-        effectivePerms.manageUploads ? adminApi.getPendingMemes().catch(() => []) : Promise.resolve([]),
-        effectivePerms.manageDeletes ? adminApi.getDeleteRequests('PENDING').catch(() => []) : Promise.resolve([]),
-        effectivePerms.manageTags ? adminApi.getSuggestedTags('PENDING').catch(() => []) : Promise.resolve([]),
-        effectivePerms.manageReports ? adminApi.getReports('PENDING').catch(() => []) : Promise.resolve([]),
+        effectivePerms.manageUploads ? adminApi.getPendingMemes().catch(() => null) : Promise.resolve([]),
+        effectivePerms.manageDeletes ? adminApi.getDeleteRequests('PENDING').catch(() => null) : Promise.resolve([]),
+        effectivePerms.manageTags ? adminApi.getSuggestedTags('PENDING').catch(() => null) : Promise.resolve([]),
+        effectivePerms.manageReports ? adminApi.getReports('PENDING').catch(() => null) : Promise.resolve([]),
       ]);
 
-      const formattedPending: AdminPendingMeme[] = (pendingData || []).map((item) => {
-        let formattedDate = item.submittedAt;
-        if (item.submittedAt && !Number.isNaN(Date.parse(item.submittedAt))) {
-          formattedDate = new Date(item.submittedAt).toLocaleString('tr-TR', {
-            day: '2-digit',
-            month: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-          });
-        }
-        return {
-          ...item,
-          imageUrl: resolveMediaUrl(item.imageUrl),
-          submittedAt: formattedDate,
-        };
-      });
-      setPendingUploads(formattedPending);
-      setDeleteRequests(deleteData || []);
-      setSuggestedTags(tagsData || []);
-      setReports(reportsData || []);
+      if (Array.isArray(pendingData)) {
+        const formattedPending: AdminPendingMeme[] = pendingData.map((item) => {
+          let formattedDate = item.submittedAt;
+          if (item.submittedAt && !Number.isNaN(Date.parse(item.submittedAt))) {
+            formattedDate = new Date(item.submittedAt).toLocaleString('tr-TR', {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+          }
+          return {
+            ...item,
+            imageUrl: resolveMediaUrl(item.imageUrl),
+            submittedAt: formattedDate,
+          };
+        });
+        setPendingUploads(formattedPending);
+      }
+      if (Array.isArray(deleteData)) setDeleteRequests(deleteData);
+      if (Array.isArray(tagsData)) setSuggestedTags(tagsData);
+      if (Array.isArray(reportsData)) setReports(reportsData);
     } catch (err) {
       console.warn('Admin load error:', err);
     } finally {
+      isFetchingAdminRef.current = false;
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [currentUser, onRefreshUserProfile]);
-
-  useEffect(() => {
-    loadAdminData();
-  }, [loadAdminData]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -497,7 +482,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const handleOpenEditReport = (rep: AdminReport) => {
     setEditingReport(rep);
     setEditReportTitle(rep.meme.title);
-    setEditReportTags([]);
+    setEditReportTags([...(rep.meme.tags || [])]);
     setNewReportTagInput('');
   };
 
@@ -553,6 +538,33 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     } finally {
       setIsSavingReportEdit(false);
     }
+  };
+
+  const handleRemoveReportedMeme = (rep: AdminReport) => {
+    Alert.alert(
+      'Meme’i Yayından Kaldır',
+      `"${rep.meme.title}" başlıklı meme yayından kaldırılsın ve ilgili rapor çözüldü olarak kapatılsın mı?`,
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Yayından Kaldır',
+          style: 'destructive',
+          onPress: async () => {
+            setActionInProgressId(rep.id);
+            try {
+              await adminApi.removeReportedMeme(rep.id);
+              setReports((prev) => prev.filter((item) => item.meme.id !== rep.meme.id));
+              Alert.alert('Kaldırıldı 🗑', 'Meme yayından kaldırıldı ve şikayet kapatıldı.');
+              loadAdminData();
+            } catch (err: any) {
+              Alert.alert('Hata', err.message || 'Meme yayından kaldırılamadı.');
+            } finally {
+              setActionInProgressId(null);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleResolveReport = async (rep: AdminReport) => {
@@ -713,105 +725,13 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             </CartoonCard>
           </View>
         ) : (
-          <>
-            {/* SwiftUI TabsPickerStyle Track */}
-            <View style={styles.tabsPickerTrack}>
-              <View
-                style={styles.tabsSegmentsRow}
-                onLayout={(e) => {
-                  const w = e.nativeEvent.layout.width;
-                  if (w > 0) {
-                    setSegmentsWidth(w);
-                    segmentsWidthRef.current = w;
-                  }
-                }}
-                {...pickerPanResponder.panHandlers}
-              >
-                {segmentsWidth > 0 && (
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.tabsPickerActiveThumb,
-                      {
-                        width: segmentsWidth / visibleTabs.length,
-                        backgroundColor:
-                          activeTab === 'upload_requests'
-                            ? CARTOON_COLORS.green
-                            : activeTab === 'delete_requests'
-                            ? '#F87171'
-                            : activeTab === 'suggested_tags'
-                            ? CARTOON_COLORS.cyan
-                            : CARTOON_COLORS.yellow,
-                        transform: [
-                          {
-                            translateX:
-                              visibleTabs.length <= 1
-                                ? 0
-                                : tabAnim.interpolate({
-                                    inputRange: visibleTabs.map((_, i) => i),
-                                    outputRange: visibleTabs.map(
-                                      (_, i) => (segmentsWidth / visibleTabs.length) * i
-                                    ),
-                                    extrapolate: 'clamp',
-                                  }),
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                )}
-
-                {visibleTabs.map((tabKey) => {
-                  const count =
-                    tabKey === 'upload_requests'
-                      ? pendingUploads.length
-                      : tabKey === 'delete_requests'
-                      ? deleteRequests.length
-                      : tabKey === 'suggested_tags'
-                      ? suggestedTags.length
-                      : reports.length;
-                  const label =
-                    tabKey === 'upload_requests'
-                      ? 'Ekleme'
-                      : tabKey === 'delete_requests'
-                      ? 'Silme'
-                      : tabKey === 'suggested_tags'
-                      ? 'Etiket'
-                      : 'Rapor';
-                  const isActive = activeTab === tabKey;
-                  return (
-                    <Pressable
-                      key={`tab-${tabKey}`}
-                      onPress={() => switchTab(tabKey)}
-                      onPressIn={() => {
-                        touchDownTabRef.current = tabKey;
-                      }}
-                      style={styles.tabsPickerSegment}
-                    >
-                      <Text
-                        style={[
-                          styles.tabsPickerCountText,
-                          isActive && styles.tabsPickerCountActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {count}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.tabsPickerLabelText,
-                          isActive && styles.tabsPickerLabelActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </>
+          <CartoonSegmentedTabs
+            tabs={segmentedTabs}
+            activeKey={activeTab}
+            onChange={switchTab}
+            onDragStateChange={(dragging) => setPageScrollEnabled(!dragging)}
+            containerStyle={{ maxWidth: 366, marginBottom: 16 }}
+          />
         )}
 
         {/* Loading Indicator */}
@@ -863,6 +783,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             actionInProgressId={actionInProgressId}
             onOpenFullscreen={setFullscreenMedia}
             onEdit={handleOpenEditReport}
+            onRemoveMeme={handleRemoveReportedMeme}
             onResolve={handleResolveReport}
             onDismiss={handleOpenDismissModal}
           />
@@ -1048,63 +969,6 @@ const styles = StyleSheet.create({
   },
   statsCard: {
     width: '100%',
-  },
-  tabsPickerTrack: {
-    width: '100%',
-    maxWidth: 366,
-    backgroundColor: '#E2E8F0',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    padding: 3,
-    marginBottom: 16,
-    overflow: 'hidden',
-  },
-  tabsSegmentsRow: {
-    flexDirection: 'row',
-    position: 'relative',
-    height: 50,
-    alignItems: 'center',
-  },
-  tabsPickerActiveThumb: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#000000',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 3,
-  },
-  tabsPickerSegment: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 2,
-    zIndex: 2,
-  },
-  tabsPickerCountText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 14,
-    color: '#475569',
-  },
-  tabsPickerCountActive: {
-    color: '#000000',
-  },
-  tabsPickerLabelText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  tabsPickerLabelActive: {
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
   },
   centerLoading: {
     alignItems: 'center',

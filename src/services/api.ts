@@ -639,6 +639,17 @@ export const memesApi = {
   },
 };
 
+// ==================== REPORTS API ====================
+
+export const reportsApi = {
+  async create(memeId: string, reason: string, description?: string) {
+    return request<{ message: string; reportId: string }>('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify({ memeId, reason, description }),
+    });
+  },
+};
+
 // ==================== USERS API ====================
 
 export const usersApi = {
@@ -765,6 +776,8 @@ export interface AdminDeleteRequest {
     id: string;
     title: string;
     mediaUrl: string;
+    thumbnailUrl?: string | null;
+    mediaType?: string;
     aspectRatio?: number;
     status: string;
     rating?: number;
@@ -789,6 +802,8 @@ export interface AdminSuggestedTag {
     id: string;
     title: string;
     mediaUrl: string;
+    thumbnailUrl?: string | null;
+    mediaType?: string;
   };
   user: {
     id: string;
@@ -810,7 +825,10 @@ export interface AdminReport {
     id: string;
     title: string;
     mediaUrl: string;
+    thumbnailUrl?: string | null;
+    mediaType?: string;
     status?: string;
+    tags?: string[];
   };
   reporter: {
     id: string;
@@ -910,6 +928,12 @@ export const adminApi = {
     return request<{ message: string }>(`/api/admin/reports/${id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status, dismissReason }),
+    });
+  },
+
+  async removeReportedMeme(id: string): Promise<{ message: string }> {
+    return request<{ message: string }>(`/api/admin/reports/${id}/remove-meme`, {
+      method: 'POST',
     });
   },
 

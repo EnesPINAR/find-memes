@@ -164,6 +164,14 @@ export class AdminController {
     return this.adminService.updateReportStatus(id, status, dismissReason);
   }
 
+  @Post('reports/:id/remove-meme')
+  @RequireAdminPermission('manageReports')
+  @ApiOperation({ summary: 'Raporlanan memeyi yayından kaldır ve raporu çözüldü olarak kapat' })
+  @ApiResponse({ status: 200, description: 'Meme yayından kaldırıldı' })
+  async removeReportedMeme(@Param('id', ParseUUIDPipe) id: string) {
+    return this.adminService.removeReportedMeme(id);
+  }
+
   // ==================== EDIT MEME ====================
 
   @Patch('memes/:id')

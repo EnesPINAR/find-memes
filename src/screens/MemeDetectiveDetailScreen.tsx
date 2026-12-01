@@ -61,6 +61,8 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
         id: m.id,
         title: m.title,
         imageUrl: resolveMediaUrl(m.mediaUrl || m.imageUrl),
+        thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+        mediaType: (m.mediaType || 'image').toLowerCase(),
         tags: Array.isArray(m.tags)
           ? m.tags.map((t: any) => (typeof t === 'string' ? t : t.tag?.name || t.name))
           : [],

@@ -1,12 +1,15 @@
 import React from 'react';
-import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
-import { Star } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { Play, Star } from 'lucide-react-native';
 import {
   CartoonCard,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
 import { MemeItem } from '../../types/meme';
+import { extractYouTubeVideoId } from '../VideoPreviewPlayer';
+import { isVideoMeme } from '../explore/exploreModalStyles';
 
 interface SearchAlternativesGridProps {
   alternatives: MemeItem[];
@@ -40,6 +43,8 @@ export const SearchAlternativesGrid: React.FC<SearchAlternativesGridProps> = ({
                 .toFixed(1)
                 .replace('.', ',');
               const itemUploader = `@${altMeme.uploaderNickname || 'anonim'}`;
+              const isVideo = isVideoMeme(altMeme);
+              const ytId = isVideo ? extractYouTubeVideoId(altMeme.imageUrl) : null;
 
               return (
                 <View
@@ -54,11 +59,63 @@ export const SearchAlternativesGrid: React.FC<SearchAlternativesGridProps> = ({
                     style={[styles.pinCardWrapper, { height: cardHeight }]}
                     contentStyle={[styles.pinCardInner, { height: cardHeight }]}
                   >
-                    {altMeme.imageUrl ? (
-                      <Image
-                        source={{ uri: altMeme.imageUrl }}
+                    {isVideo ? (
+                      <View
+                        style={{
+                          width: '100%',
+                          height: cardHeight,
+                          backgroundColor: '#0F172A',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {ytId ? (
+                          <ExpoImage
+                            source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                            style={[styles.pinCardImage, { height: cardHeight }]}
+                            contentFit="cover"
+                            cachePolicy="memory-disk"
+                            transition={150}
+                          />
+                        ) : altMeme.thumbnailUrl ? (
+                          <ExpoImage
+                            source={{ uri: altMeme.thumbnailUrl }}
+                            style={[styles.pinCardImage, { height: cardHeight }]}
+                            contentFit="cover"
+                            cachePolicy="memory-disk"
+                            transition={150}
+                          />
+                        ) : null}
+                        <View
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            width: 44,
+                            height: 44,
+                            borderRadius: 22,
+                            backgroundColor: CARTOON_COLORS.yellow,
+                            borderWidth: 2.5,
+                            borderColor: '#000000',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            paddingLeft: 3,
+                          }}
+                        >
+                          <Play
+                            size={20}
+                            color="#000000"
+                            fill={CARTOON_COLORS.yellow}
+                            strokeWidth={2.5}
+                          />
+                        </View>
+                      </View>
+                    ) : altMeme.thumbnailUrl || altMeme.imageUrl ? (
+                      <ExpoImage
+                        source={{ uri: altMeme.thumbnailUrl || altMeme.imageUrl }}
                         style={[styles.pinCardImage, { height: cardHeight }]}
-                        resizeMode="cover"
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={150}
                       />
                     ) : null}
 

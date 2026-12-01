@@ -4,11 +4,10 @@ import {
   Text,
   Pressable,
   ScrollView,
-  Image,
   Modal,
-  Platform,
   StyleSheet,
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { Bookmark, Flag, Plus, Share2, X } from 'lucide-react-native';
 import {
   CartoonButton,
@@ -17,8 +16,9 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
+import { VideoPreviewPlayer } from '../VideoPreviewPlayer';
 import { MemeItem } from '../../types/meme';
-import { exploreModalStyles } from '../explore/exploreModalStyles';
+import { exploreModalStyles, isVideoMeme } from '../explore/exploreModalStyles';
 
 interface SearchFullscreenModalProps {
   visible: boolean;
@@ -83,31 +83,39 @@ export const SearchFullscreenModal: React.FC<SearchFullscreenModalProps> = ({
         </View>
 
         {/* Center Full-Screen Media Area */}
-        <Pressable style={styles.fullscreenMediaArea} onPress={onClose}>
-          {meme.mediaType === 'video' && Platform.OS === 'web' ? (
-            React.createElement('video', {
-              src: meme.imageUrl,
-              style: {
-                width: '100%',
-                maxHeight: windowHeight * 0.72,
-                objectFit: 'contain',
-              },
-              controls: true,
-              autoPlay: true,
-              loop: true,
-              playsInline: true,
-            })
-          ) : (
-            <Image
+        {isVideoMeme(meme) ? (
+          <View style={styles.fullscreenMediaArea}>
+            <View
+              style={{
+                width: '92%',
+                borderRadius: 18,
+                overflow: 'hidden',
+                borderWidth: 3,
+                borderColor: '#000000',
+                backgroundColor: '#000000',
+              }}
+            >
+              {visible && (
+                <VideoPreviewPlayer
+                  uri={meme.imageUrl}
+                  height={Math.min(windowHeight * 0.56, 380)}
+                />
+              )}
+            </View>
+          </View>
+        ) : (
+          <Pressable style={styles.fullscreenMediaArea} onPress={onClose}>
+            <ExpoImage
               source={{ uri: meme.imageUrl }}
               style={[
                 styles.fullscreenImage,
                 { height: windowHeight * 0.68 },
               ]}
-              resizeMode="contain"
+              contentFit="contain"
+              cachePolicy="memory-disk"
             />
-          )}
-        </Pressable>
+          </Pressable>
+        )}
 
         {/* Bottom Bar in Fullscreen Popup */}
         <View

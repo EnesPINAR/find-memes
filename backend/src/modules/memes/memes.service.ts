@@ -34,7 +34,15 @@ export class MemesService {
       finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : uploadResult.aspectRatio;
     } else if (dto.mediaUrl && dto.mediaUrl.trim().length > 0) {
       finalMediaUrl = dto.mediaUrl.trim();
-      finalMediaType = dto.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE';
+      const ytMatch = finalMediaUrl.match(
+        /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i,
+      );
+      if (ytMatch) {
+        finalMediaType = 'VIDEO';
+        finalThumbnailUrl = `https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+      } else {
+        finalMediaType = dto.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE';
+      }
       finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : 1.0;
     } else {
       throw new BadRequestException('Lütfen bir görsel veya video dosyası yükleyin ya da geçerli bir medya URL’si girin');

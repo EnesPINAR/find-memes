@@ -32,7 +32,16 @@ import { ExploreReportModal } from '../components/explore/ExploreReportModal';
 import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestModal';
 import { MemeItem } from '../types/meme';
 import { searchMemes } from '../data/mockMemes';
-import { memesApi } from '../services/api';
+import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
+
+function normalizeSearchMeme(m: any): MemeItem {
+  return {
+    ...m,
+    imageUrl: resolveMediaUrl(m?.imageUrl || m?.mediaUrl),
+    thumbnailUrl: m?.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+    mediaType: (m?.mediaType || 'image').toLowerCase() === 'video' ? 'video' : 'image',
+  };
+}
 
 interface SearchResultsScreenProps {
   initialQuery: string;
@@ -93,9 +102,17 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
       const data = await memesApi.search(cleanQ);
       if (data && data.bestMatch) {
         lastExecutedQueryRef.current = cleanQ;
-        setSearchData(data);
-        setCurrentBest(data.bestMatch);
-        setAlternatives(data.alternatives || []);
+        const normalizedBest = normalizeSearchMeme(data.bestMatch);
+        const normalizedAlts = Array.isArray(data.alternatives)
+          ? data.alternatives.map(normalizeSearchMeme)
+          : [];
+        setSearchData({
+          ...data,
+          bestMatch: normalizedBest,
+          alternatives: normalizedAlts,
+        });
+        setCurrentBest(normalizedBest);
+        setAlternatives(normalizedAlts);
         return;
       }
     } catch {
@@ -141,7 +158,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
     setReportModalVisible(true);
   };
 
-  const handleSubmitReport = () => {
+  const handleSubmitReport = async () => {
     if (!selectedReason) {
       setReportError('Lütfen bir rapor sebebi seçin.');
       return;
@@ -151,12 +168,17 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
       return;
     }
 
-    setReportModalVisible(false);
-    const msg = `"${currentBest.title}" başlıklı meme "${selectedReason}" sebebiyle incelenmek üzere bildirildi. Teşekkürler! 🚩`;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      setTimeout(() => window.alert(msg), 150);
-    } else {
-      Alert.alert('Rapor Gönderildi', msg);
+    try {
+      await reportsApi.create(currentBest.id, selectedReason, reportDescription.trim());
+      setReportModalVisible(false);
+      const msg = `"${currentBest.title}" başlıklı meme "${selectedReason}" sebebiyle incelenmek üzere bildirildi. Teşekkürler! 🚩`;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        setTimeout(() => window.alert(msg), 150);
+      } else {
+        Alert.alert('Rapor Gönderildi', msg);
+      }
+    } catch (err: any) {
+      setReportError(err?.message || 'Rapor gönderilemedi. Lütfen tekrar deneyin.');
     }
   };
 
@@ -397,6 +419,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
           meme={currentBest}
           uploaderHandle={uploaderHandle}
           isSaved={savedMemeIds.includes(currentBest.id)}
+          isPaused={fullscreenVisible}
           onOpenFullscreen={() => setFullscreenVisible(true)}
           onOpenReport={handleOpenReportModal}
           onRate={(score) => {

@@ -33,7 +33,7 @@ import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenM
 import { ExploreReportModal } from '../components/explore/ExploreReportModal';
 import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestModal';
 import { MemeItem } from '../types/meme';
-import { memesApi, resolveMediaUrl } from '../services/api';
+import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
 
 interface ExploreScreenProps {
   onBackToHome: () => void;
@@ -413,7 +413,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setReportModalVisible(true);
   };
 
-  const handleSubmitReport = () => {
+  const handleSubmitReport = async () => {
     if (!activeMeme) return;
     if (!selectedReason) {
       setReportError('Lütfen bir rapor sebebi seçin.');
@@ -424,12 +424,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       return;
     }
 
-    setReportModalVisible(false);
-    const msg = `"${activeMeme.title}" başlıklı meme "${selectedReason}" sebebiyle incelenmek üzere bildirildi. Teşekkürler! 🚩`;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      setTimeout(() => window.alert(msg), 150);
-    } else {
-      Alert.alert('Rapor Gönderildi', msg);
+    try {
+      await reportsApi.create(activeMeme.id, selectedReason, reportDescription.trim());
+      setReportModalVisible(false);
+      const msg = `"${activeMeme.title}" başlıklı meme "${selectedReason}" sebebiyle incelenmek üzere bildirildi. Teşekkürler! 🚩`;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        setTimeout(() => window.alert(msg), 150);
+      } else {
+        Alert.alert('Rapor Gönderildi', msg);
+      }
+    } catch (err: any) {
+      setReportError(err?.message || 'Rapor gönderilemedi. Lütfen tekrar deneyin.');
     }
   };
 

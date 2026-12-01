@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -17,6 +17,7 @@ import { CARTOON_COLORS, CARTOON_FONTS } from './cartoon/CartoonUI';
 interface VideoPreviewPlayerProps {
   uri: string;
   height?: number;
+  paused?: boolean;
 }
 
 export function extractYouTubeVideoId(url: string): string | null {
@@ -28,10 +29,11 @@ export function extractYouTubeVideoId(url: string): string | null {
   return match ? match[1] : null;
 }
 
-const YouTubePreview: React.FC<{ videoId: string; height: number }> = ({
-  videoId,
-  height,
-}) => {
+const YouTubePreview: React.FC<{
+  videoId: string;
+  height: number;
+  paused?: boolean;
+}> = ({ videoId, height, paused = false }) => {
   const [activated, setActivated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -42,7 +44,22 @@ const YouTubePreview: React.FC<{ videoId: string; height: number }> = ({
     setHasError(false);
   }, [videoId]);
 
+  useEffect(() => {
+    if (paused) {
+      setActivated(false);
+    }
+  }, [paused]);
+
   if (Platform.OS === 'web') {
+    if (paused) {
+      return (
+        <Image
+          source={{ uri: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` }}
+          style={[styles.video, { height }]}
+          resizeMode="cover"
+        />
+      );
+    }
     return React.createElement('iframe', {
       src: `https://www.youtube-nocookie.com/embed/${videoId}`,
       style: {
@@ -134,7 +151,11 @@ const YouTubePreview: React.FC<{ videoId: string; height: number }> = ({
   );
 };
 
-const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({ uri, height = 220 }) => {
+const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
+  uri,
+  height = 220,
+  paused = false,
+}) => {
   const [hasStarted, setHasStarted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -172,6 +193,17 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({ uri, height = 2
       statusSub.remove();
     };
   }, [player]);
+
+  useEffect(() => {
+    if (paused) {
+      try {
+        player.pause();
+      } catch {
+        // Ignore pause errors before player is ready
+      }
+      setIsPlaying(false);
+    }
+  }, [paused, player]);
 
   const handlePlayPress = () => {
     try {
@@ -238,31 +270,60 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({ uri, height = 2
   );
 };
 
+const WebVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
+  uri,
+  height = 220,
+  paused = false,
+}) => {
+  const videoRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (paused && videoRef.current && typeof videoRef.current.pause === 'function') {
+      try {
+        videoRef.current.pause();
+      } catch {
+        // Ignore web video pause errors
+      }
+    }
+  }, [paused]);
+
+  return React.createElement('video', {
+    ref: videoRef,
+    src: uri,
+    style: {
+      width: '100%',
+      height,
+      objectFit: 'cover',
+      backgroundColor: '#000',
+    },
+    controls: true,
+    loop: true,
+    playsInline: true,
+  });
+};
+
 export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
   uri,
   height = 220,
+  paused = false,
 }) => {
   const youtubeId = extractYouTubeVideoId(uri);
   if (youtubeId) {
-    return <YouTubePreview key={youtubeId} videoId={youtubeId} height={height} />;
+    return (
+      <YouTubePreview
+        key={youtubeId}
+        videoId={youtubeId}
+        height={height}
+        paused={paused}
+      />
+    );
   }
 
   if (Platform.OS === 'web') {
-    return React.createElement('video', {
-      src: uri,
-      style: {
-        width: '100%',
-        height,
-        objectFit: 'cover',
-        backgroundColor: '#000',
-      },
-      controls: true,
-      loop: true,
-      playsInline: true,
-    });
+    return <WebVideoPreview key={uri} uri={uri} height={height} paused={paused} />;
   }
 
-  return <NativeVideoPreview key={uri} uri={uri} height={height} />;
+  return <NativeVideoPreview key={uri} uri={uri} height={height} paused={paused} />;
 };
 
 const styles = StyleSheet.create({

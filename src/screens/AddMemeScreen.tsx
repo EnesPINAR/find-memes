@@ -461,18 +461,20 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           : 'Kullanıcı tarafından eklendi.',
     };
 
-    Alert.alert(
-      'Meme Onaya Gönderildi! ⏳🎉',
-      `"${cleanTitle}" başlıklı meme moderatör onayına iletildi. Onaylandıktan sonra keşfet ve arama sonuçlarında yayınlanacaktır.`,
-      [
+    const confirmMsg = `"${cleanTitle}" başlıklı meme moderatör onayına iletildi. Onaylandıktan sonra keşfet ve arama sonuçlarında yayınlanacaktır.`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.alert(`Meme Onaya Gönderildi! ⏳🎉\n\n${confirmMsg}`);
+      onAddMeme(pendingMemeItem);
+    } else {
+      Alert.alert('Meme Onaya Gönderildi! ⏳🎉', confirmMsg, [
         {
           text: 'Tamam',
           onPress: () => {
             onAddMeme(pendingMemeItem);
           },
         },
-      ]
-    );
+      ]);
+    }
   };
 
   return (

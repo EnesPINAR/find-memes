@@ -45,6 +45,8 @@ export const AdminDeleteRequestsTab: React.FC<AdminDeleteRequestsTabProps> = ({
               <AdminMediaThumbnail
                 url={req.meme.mediaUrl}
                 title={req.meme.title}
+                mediaType={req.meme.mediaType}
+                thumbnailUrl={req.meme.thumbnailUrl}
                 onOpenFullscreen={onOpenFullscreen}
               />
 

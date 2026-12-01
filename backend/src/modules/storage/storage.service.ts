@@ -7,9 +7,14 @@ import * as os from 'os';
 import * as crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import imageSize from 'image-size';
-import sharp from 'sharp';
-import ffmpegPath from 'ffmpeg-static';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const imageSizeMod = require('image-size');
+const imageSize = imageSizeMod.imageSize || imageSizeMod.default || imageSizeMod;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const sharpMod = require('sharp');
+const sharp = sharpMod.default || sharpMod;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const ffmpegPath: string | null = require('ffmpeg-static');
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const execFileAsync = promisify(execFile);
@@ -237,6 +242,10 @@ export class StorageService implements IStorageService {
           { timeout: 15000 },
         );
       } catch {
+        // Ignore 1s seek error and fall back to 0s
+      }
+
+      if (!fs.existsSync(tmpFrame)) {
         try {
           await execFileAsync(
             ffmpegPath,
@@ -282,7 +291,9 @@ export class StorageService implements IStorageService {
   }
 
   async uploadFile(file: Express.Multer.File): Promise<UploadResult> {
-    const isVideo = file.mimetype.startsWith('video/');
+    const isVideo =
+      file.mimetype.startsWith('video/') ||
+      /\.(mp4|mov|webm|mkv|avi)$/i.test(file.originalname || '');
     const mediaType: 'IMAGE' | 'VIDEO' = isVideo ? 'VIDEO' : 'IMAGE';
     const uuid = crypto.randomUUID();
 

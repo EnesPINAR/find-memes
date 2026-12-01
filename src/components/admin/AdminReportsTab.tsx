@@ -11,6 +11,7 @@ interface AdminReportsTabProps {
   actionInProgressId: string | null;
   onOpenFullscreen: (media: { url: string; title: string; isVideo: boolean }) => void;
   onEdit: (rep: AdminReport) => void;
+  onRemoveMeme: (rep: AdminReport) => void;
   onResolve: (rep: AdminReport) => void;
   onDismiss: (rep: AdminReport) => void;
 }
@@ -20,6 +21,7 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
   actionInProgressId,
   onOpenFullscreen,
   onEdit,
+  onRemoveMeme,
   onResolve,
   onDismiss,
 }) => {
@@ -45,6 +47,8 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
               <AdminMediaThumbnail
                 url={rep.meme.mediaUrl}
                 title={rep.meme.title}
+                mediaType={rep.meme.mediaType}
+                thumbnailUrl={rep.meme.thumbnailUrl}
                 onOpenFullscreen={onOpenFullscreen}
               />
 
@@ -61,6 +65,15 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
                     Şikayet: {rep.reason}
                   </Text>
                 </View>
+                {rep.meme.tags && rep.meme.tags.length > 0 && (
+                  <View style={adminCardStyles.tagsRow}>
+                    {rep.meme.tags.map((t) => (
+                      <View key={t} style={adminCardStyles.tagPill}>
+                        <Text style={adminCardStyles.tagPillText}>#{t}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
                 {rep.description && (
                   <View style={adminCardStyles.noteBox}>
                     <MessageSquare size={13} color="#64748B" />
@@ -70,29 +83,44 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
               </View>
             </View>
 
-            {/* 3 Eşit Buton: Düzenle, Çözüldü, Geçersiz Say */}
-            <View style={adminCardStyles.actionButtonsRow}>
-              {actionInProgressId === rep.id ? (
+            {/* 4 Buton (2x2 satır): Düzenle, Meme'i Kaldır / Çözüldü, Geçersiz */}
+            {actionInProgressId === rep.id ? (
+              <View style={adminCardStyles.actionButtonsRow}>
                 <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
-              ) : (
-                <>
+              </View>
+            ) : (
+              <View style={{ marginTop: 12, gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
                   <CartoonButton
                     label="Düzenle ✏️"
                     onPress={() => onEdit(rep)}
                     bgColor={CARTOON_COLORS.cyan}
                     borderRadius={14}
                     shadowSize={3}
-                    style={adminCardStyles.actionBtnThird}
+                    style={{ flex: 1 }}
                     faceStyle={adminCardStyles.actionBtnFace}
                     textStyle={adminCardStyles.actionBtnText}
                   />
+                  <CartoonButton
+                    label="Meme'i Kaldır 🗑"
+                    onPress={() => onRemoveMeme(rep)}
+                    bgColor="#EF4444"
+                    textColor="#FFFFFF"
+                    borderRadius={14}
+                    shadowSize={3}
+                    style={{ flex: 1 }}
+                    faceStyle={adminCardStyles.actionBtnFace}
+                    textStyle={adminCardStyles.actionBtnText}
+                  />
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
                   <CartoonButton
                     label="Çözüldü ✅"
                     onPress={() => onResolve(rep)}
                     bgColor={CARTOON_COLORS.green}
                     borderRadius={14}
                     shadowSize={3}
-                    style={adminCardStyles.actionBtnThird}
+                    style={{ flex: 1 }}
                     faceStyle={adminCardStyles.actionBtnFace}
                     textStyle={adminCardStyles.actionBtnText}
                   />
@@ -103,13 +131,13 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
                     textColor="#000000"
                     borderRadius={14}
                     shadowSize={3}
-                    style={adminCardStyles.actionBtnThird}
+                    style={{ flex: 1 }}
                     faceStyle={adminCardStyles.actionBtnFace}
                     textStyle={adminCardStyles.actionBtnText}
                   />
-                </>
-              )}
-            </View>
+                </View>
+              </View>
+            )}
           </CartoonCard>
         ))
       )}

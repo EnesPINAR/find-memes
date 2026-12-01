@@ -2,11 +2,11 @@ import React from 'react';
 import {
   View,
   Text,
+  Pressable,
   ScrollView,
-  Image,
-  Platform,
   StyleSheet,
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import {
   UserCircle,
   Share2,
@@ -16,6 +16,8 @@ import {
   Bookmark,
 } from 'lucide-react-native';
 import { StarRating } from '../StarRating';
+import { VideoPreviewPlayer } from '../VideoPreviewPlayer';
+import { isVideoMeme } from '../explore/exploreModalStyles';
 import {
   CartoonCard,
   CartoonButton,
@@ -38,6 +40,7 @@ interface SearchBestMatchCardProps {
   meme: MemeItem;
   uploaderHandle: string;
   isSaved: boolean;
+  isPaused?: boolean;
   onOpenFullscreen: () => void;
   onOpenReport: () => void;
   onRate: (score: number) => void;
@@ -51,6 +54,7 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
   meme,
   uploaderHandle,
   isSaved,
+  isPaused = false,
   onOpenFullscreen,
   onOpenReport,
   onRate,
@@ -59,6 +63,8 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
   onSelectTag,
   onOpenTagSuggest,
 }) => {
+  const isVideo = isVideoMeme(meme);
+
   return (
     <>
       {/* "En Uyumlu" Heading + Meme Title underneath with Right-Aligned Report Button */}
@@ -87,34 +93,23 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
 
       {/* Main Card: Tapping opens Full-Screen Popup */}
       <CartoonCard
-        onPress={onOpenFullscreen}
+        onPress={isVideo ? undefined : onOpenFullscreen}
         borderRadius={24}
         shadowOffset={6}
         showGloss={false}
         style={styles.mainCardWrapper}
         contentStyle={styles.mainMemeCard}
       >
-        {meme.imageUrl ? (
-          meme.mediaType === 'video' && Platform.OS === 'web' ? (
-            React.createElement('video', {
-              src: meme.imageUrl,
-              style: {
-                width: '100%',
-                height: 225,
-                objectFit: 'cover',
-                backgroundColor: '#000',
-              },
-              controls: true,
-              loop: true,
-              playsInline: true,
-            })
-          ) : (
-            <Image
-              source={{ uri: meme.imageUrl }}
-              style={styles.mainMemeImage}
-              resizeMode="cover"
-            />
-          )
+        {isVideo && meme.imageUrl ? (
+          <VideoPreviewPlayer uri={meme.imageUrl} height={225} paused={isPaused} />
+        ) : meme.imageUrl ? (
+          <ExpoImage
+            source={{ uri: meme.imageUrl }}
+            style={styles.mainMemeImage}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
+          />
         ) : null}
 
         {/* Top Right Uploader Username */}
@@ -157,9 +152,13 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
         </View>
 
         {/* Subtle bottom-right fullscreen hint icon */}
-        <View style={styles.expandHintIcon} pointerEvents="none">
+        <Pressable
+          onPress={onOpenFullscreen}
+          style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
+          accessibilityLabel="Tam ekran aç"
+        >
           <Maximize2 size={15} color="#FFFFFF" strokeWidth={2.8} />
-        </View>
+        </Pressable>
       </CartoonCard>
 
       {/* Row under Card: 5 Cartoon Stars on Left + Save & Paylaş Button on Right */}

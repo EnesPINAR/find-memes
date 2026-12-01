@@ -5,17 +5,19 @@ import {
   TextInput,
   Pressable,
   ScrollView,
-  Image,
   Modal,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { ArrowLeft, Search, X, Check } from 'lucide-react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { ArrowLeft, Search, X, Check, Play } from 'lucide-react-native';
 import {
   CartoonCornerGloss,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
+import { extractYouTubeVideoId } from '../VideoPreviewPlayer';
+import { isVideoMedia } from '../admin/AdminMediaThumbnail';
 
 const SYSTEM_MEME_TAGS = [
   'Tümü',
@@ -162,7 +164,14 @@ export const DetectiveSystemMemePickerModal: React.FC<DetectiveSystemMemePickerM
               </View>
             ) : (
               <View style={styles.pickerGrid}>
-                {filteredMemes.map((item) => (
+                {filteredMemes.map((item) => {
+                  const isVideo = isVideoMedia(item.imageUrl, item.mediaType);
+                  const ytId = isVideo ? extractYouTubeVideoId(item.imageUrl) : null;
+                  const posterUri = ytId
+                    ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`
+                    : item.thumbnailUrl || null;
+
+                  return (
                   <Pressable
                     key={item.id}
                     onPress={() => onSelectMeme(item)}
@@ -170,11 +179,58 @@ export const DetectiveSystemMemePickerModal: React.FC<DetectiveSystemMemePickerM
                   >
                     <View style={styles.pickerGridItemShadow} />
                     <View style={styles.pickerGridItemInner}>
-                      <Image
-                        source={{ uri: item.imageUrl }}
-                        style={styles.pickerGridThumb}
-                        resizeMode="cover"
-                      />
+                      {isVideo ? (
+                        <View
+                          style={[
+                            styles.pickerGridThumb,
+                            {
+                              backgroundColor: '#0F172A',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            },
+                          ]}
+                        >
+                          {posterUri ? (
+                            <ExpoImage
+                              source={{ uri: posterUri }}
+                              style={styles.pickerGridThumb}
+                              contentFit="cover"
+                              cachePolicy="memory-disk"
+                              transition={150}
+                            />
+                          ) : null}
+                          <View
+                            pointerEvents="none"
+                            style={{
+                              position: 'absolute',
+                              width: 34,
+                              height: 34,
+                              borderRadius: 17,
+                              backgroundColor: CARTOON_COLORS.yellow,
+                              borderWidth: 2.5,
+                              borderColor: '#000000',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              paddingLeft: 2,
+                            }}
+                          >
+                            <Play
+                              size={16}
+                              color="#000000"
+                              fill={CARTOON_COLORS.yellow}
+                              strokeWidth={2.5}
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <ExpoImage
+                          source={{ uri: item.thumbnailUrl || item.imageUrl }}
+                          style={styles.pickerGridThumb}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={150}
+                        />
+                      )}
                       <CartoonCornerGloss size="xs" top={3} left={4} />
 
                       <View style={styles.pickerGridInfo}>
@@ -192,7 +248,8 @@ export const DetectiveSystemMemePickerModal: React.FC<DetectiveSystemMemePickerM
                       </View>
                     </View>
                   </Pressable>
-                ))}
+                  );
+                })}
               </View>
             )}
 

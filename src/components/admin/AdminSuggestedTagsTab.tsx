@@ -45,6 +45,8 @@ export const AdminSuggestedTagsTab: React.FC<AdminSuggestedTagsTabProps> = ({
               <AdminMediaThumbnail
                 url={tagItem.meme.mediaUrl}
                 title={tagItem.meme.title}
+                mediaType={tagItem.meme.mediaType}
+                thumbnailUrl={tagItem.meme.thumbnailUrl}
                 onOpenFullscreen={onOpenFullscreen}
               />
 

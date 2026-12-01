@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,8 +9,6 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Animated,
-  PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -33,6 +31,10 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
+import {
+  CartoonSegmentedTabs,
+  CartoonSegmentedTabItem,
+} from '../components/cartoon/CartoonSegmentedTabs';
 import { ColorfulTitle } from '../components/ColorfulTitle';
 import { authApi, UserProfile } from '../services/api';
 
@@ -47,7 +49,6 @@ const BG_COLORS = [
 ];
 
 type AuthTab = 'login' | 'register';
-const TAB_ORDER: AuthTab[] = ['login', 'register'];
 
 interface AuthScreenProps {
   onAuthSuccess: (user: UserProfile) => void;
@@ -57,86 +58,39 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<AuthTab>('login');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // Page ScrollView scrollEnabled flag (locked during tabspicker drag to prevent vertical scroll - exactly like ProfileScreen)
   const [pageScrollEnabled, setPageScrollEnabled] = useState(true);
 
-  // SwiftUI TabsPickerStyle animated thumb & drag gesture navigation (ProfileScreen identical)
-  const tabAnim = useRef(new Animated.Value(0)).current;
-  const activeTabRef = useRef<AuthTab>('login');
-  const touchDownTabRef = useRef<AuthTab>('login');
-  const dragStartIdxRef = useRef(0);
-  const [segmentsWidth, setSegmentsWidth] = useState(0);
-  const segmentsWidthRef = useRef(0);
-
   const switchTab = useCallback((nextTab: AuthTab) => {
-    const targetIdx = TAB_ORDER.indexOf(nextTab);
-    if (targetIdx === -1) return;
-    activeTabRef.current = nextTab;
-    touchDownTabRef.current = nextTab;
     setActiveTab(nextTab);
     setErrorMessage(null);
+  }, []);
 
-    Animated.spring(tabAnim, {
-      toValue: targetIdx,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 80,
-    }).start();
-  }, [tabAnim]);
-
-  // Dragging finger along the SwiftUI TabsPickerStyle segmented bar with vertical scroll lock
-  const pickerPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) =>
-          Math.abs(gestureState.dx) > 7 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onMoveShouldSetPanResponderCapture: (_, gestureState) =>
-          Math.abs(gestureState.dx) > 7 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onPanResponderTerminationRequest: () => false,
-        onShouldBlockNativeResponder: () => true,
-        onPanResponderGrant: () => {
-          // Lock page vertical scrolling during horizontal tab drag
-          setPageScrollEnabled(false);
-          const startTab = touchDownTabRef.current || activeTabRef.current;
-          const startIdx = TAB_ORDER.indexOf(startTab);
-          dragStartIdxRef.current = startIdx >= 0 ? startIdx : 0;
-          tabAnim.stopAnimation();
-          tabAnim.setValue(dragStartIdxRef.current);
-          if (startTab !== activeTabRef.current) {
-            activeTabRef.current = startTab;
-            setActiveTab(startTab);
-          }
-        },
-        onPanResponderMove: (_, gestureState) => {
-          const totalW = segmentsWidthRef.current || 300;
-          const segW = totalW / 2;
-          const currentIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const clampedIdx = Math.max(0, Math.min(1, currentIdx));
-          tabAnim.setValue(clampedIdx);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          // Re-enable page scrolling
-          setPageScrollEnabled(true);
-          const totalW = segmentsWidthRef.current || 300;
-          const segW = totalW / 2;
-          const rawIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const snappedIdx = Math.round(Math.max(0, Math.min(1, rawIdx)));
-          switchTab(TAB_ORDER[snappedIdx]);
-        },
-        onPanResponderTerminate: () => {
-          // Re-enable page scrolling
-          setPageScrollEnabled(true);
-          const currentIdx = TAB_ORDER.indexOf(activeTabRef.current);
-          switchTab(TAB_ORDER[currentIdx]);
-        },
-      }),
-    [switchTab, tabAnim]
-  );
+  const authTabs: CartoonSegmentedTabItem<AuthTab>[] = [
+    {
+      key: 'login',
+      label: 'Giriş Yap',
+      activeColor: CARTOON_COLORS.yellow,
+      icon: (isActive) => (
+        <LogIn
+          size={18}
+          color={isActive ? '#000000' : '#475569'}
+          strokeWidth={2.6}
+        />
+      ),
+    },
+    {
+      key: 'register',
+      label: 'Kayıt Ol',
+      activeColor: CARTOON_COLORS.yellow,
+      icon: (isActive) => (
+        <UserPlus
+          size={18}
+          color={isActive ? '#000000' : '#475569'}
+          strokeWidth={2.6}
+        />
+      ),
+    },
+  ];
 
   // Login form states
   const [identifier, setIdentifier] = useState('');
@@ -224,86 +178,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
           <Text style={styles.subtitle}>En komik memeleri keşfet, puanla ve koleksiyon yap!</Text>
         </View>
 
-        {/* TabsPickerTrack - 100% Identical to ProfileScreen with sliding thumb & locked vertical scroll */}
-        <View style={styles.tabsPickerTrack}>
-          <View
-            style={styles.tabsSegmentsRow}
-            onLayout={(e) => {
-              const w = e.nativeEvent.layout.width;
-              if (w > 0) {
-                segmentsWidthRef.current = w;
-                setSegmentsWidth(w);
-              }
-            }}
-            {...pickerPanResponder.panHandlers}
-          >
-            {segmentsWidth > 0 && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.tabsPickerActiveThumb,
-                  {
-                    width: segmentsWidth / 2,
-                    backgroundColor: CARTOON_COLORS.yellow,
-                    transform: [
-                      {
-                        translateX: tabAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0, segmentsWidth / 2],
-                          extrapolate: 'clamp',
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              />
-            )}
-
-            <Pressable
-              onPress={() => switchTab('login')}
-              onPressIn={() => {
-                touchDownTabRef.current = 'login';
-              }}
-              style={styles.tabsPickerSegment}
-            >
-              <LogIn
-                size={18}
-                color={activeTab === 'login' ? '#000000' : '#475569'}
-                strokeWidth={2.6}
-              />
-              <Text
-                style={[
-                  styles.tabsPickerLabelText,
-                  activeTab === 'login' && styles.tabsPickerLabelActive,
-                ]}
-              >
-                Giriş Yap
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => switchTab('register')}
-              onPressIn={() => {
-                touchDownTabRef.current = 'register';
-              }}
-              style={styles.tabsPickerSegment}
-            >
-              <UserPlus
-                size={18}
-                color={activeTab === 'register' ? '#000000' : '#475569'}
-                strokeWidth={2.6}
-              />
-              <Text
-                style={[
-                  styles.tabsPickerLabelText,
-                  activeTab === 'register' && styles.tabsPickerLabelActive,
-                ]}
-              >
-                Kayıt Ol
-              </Text>
-            </Pressable>
-          </View>
-        </View>
+        <CartoonSegmentedTabs
+          tabs={authTabs}
+          activeKey={activeTab}
+          onChange={switchTab}
+          onDragStateChange={(dragging) => setPageScrollEnabled(!dragging)}
+          horizontalContent
+          containerStyle={{ marginBottom: 16 }}
+        />
 
         {/* Error Notification */}
         {errorMessage && (
@@ -563,56 +445,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 6,
     paddingHorizontal: 16,
-  },
-  // Exact TabsPickerTrack from ProfileScreen.tsx with animated thumb
-  tabsPickerTrack: {
-    width: '100%',
-    backgroundColor: '#E2E8F0',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    padding: 4,
-    marginBottom: 16,
-    overflow: 'hidden',
-  },
-  tabsSegmentsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  tabsPickerActiveThumb: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#000000',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.18,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  tabsPickerSegment: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 2,
-    zIndex: 2,
-    gap: 8,
-  },
-  tabsPickerLabelText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 14.5,
-    color: '#475569',
-  },
-  tabsPickerLabelActive: {
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
   },
   errorCard: {
     flexDirection: 'row',

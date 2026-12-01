@@ -10,8 +10,6 @@ import {
   Alert,
   Platform,
   useWindowDimensions,
-  Animated,
-  PanResponder,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
@@ -72,6 +70,10 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
+import {
+  CartoonSegmentedTabs,
+  CartoonSegmentedTabItem,
+} from '../components/cartoon/CartoonSegmentedTabs';
 import { MOCK_MEMES } from '../data/mockMemes';
 import { MemeItem } from '../types/meme';
 
@@ -80,6 +82,7 @@ import {
   adminApi,
   AdminHistory,
   memesApi,
+  reportsApi,
   usersApi,
   resolveMediaUrl,
   isAdminOrCeo,
@@ -501,33 +504,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Page ScrollView scrollEnabled flag (locked during tabspicker drag to prevent vertical scroll)
   const [pageScrollEnabled, setPageScrollEnabled] = useState(true);
 
-  // SwiftUI TabsPickerStyle animated thumb & drag gesture navigation
-  const tabAnim = useRef(new Animated.Value(0)).current;
-  const activeTabRef = useRef<string>(isAdmin ? 'approved_memes' : 'uploaded');
-  const touchDownTabRef = useRef<string>(isAdmin ? 'approved_memes' : 'uploaded');
-  const dragStartIdxRef = useRef(0);
-  const [segmentsWidth, setSegmentsWidth] = useState(0);
-  const segmentsWidthRef = useRef(0);
-
-  const switchCollectionTab = useCallback((nextTab: string) => {
-    const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
-    const targetIdx = order.indexOf(nextTab);
-    if (targetIdx === -1) return;
-    activeTabRef.current = nextTab;
-    touchDownTabRef.current = nextTab;
-    if (isAdmin) {
-      setActiveAdminTab(nextTab as AdminCollectionTab);
-    } else {
-      setActiveCollectionTab(nextTab as ProfileCollectionTab);
-    }
-    setSelectedTags([]);
-    Animated.spring(tabAnim, {
-      toValue: targetIdx,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 80,
-    }).start();
-  }, [isAdmin, tabAnim, visibleAdminTabs]);
+  const switchCollectionTab = useCallback(
+    (nextTab: string) => {
+      const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
+      if (!order.includes(nextTab)) return;
+      if (isAdmin) {
+        setActiveAdminTab(nextTab as AdminCollectionTab);
+      } else {
+        setActiveCollectionTab(nextTab as ProfileCollectionTab);
+      }
+      setSelectedTags([]);
+    },
+    [isAdmin, visibleAdminTabs]
+  );
 
   useEffect(() => {
     if (!isAdmin || visibleAdminTabs.length === 0) return;
@@ -535,71 +524,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       switchCollectionTab(visibleAdminTabs[0]);
     }
   }, [isAdmin, visibleAdminTabs, activeAdminTab, switchCollectionTab]);
-
-  // Dragging finger directly along the SwiftUI TabsPickerStyle segmented bar
-  const pickerPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) =>
-          (!isAdmin || visibleAdminTabs.length > 1) &&
-          Math.abs(gestureState.dx) > 7 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onMoveShouldSetPanResponderCapture: (_, gestureState) =>
-          (!isAdmin || visibleAdminTabs.length > 1) &&
-          Math.abs(gestureState.dx) > 7 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onPanResponderTerminationRequest: () => false,
-        onShouldBlockNativeResponder: () => true,
-        onPanResponderGrant: () => {
-          setPageScrollEnabled(false);
-          const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
-          const startTab = touchDownTabRef.current || activeTabRef.current;
-          const startIdx = order.indexOf(startTab);
-          dragStartIdxRef.current = startIdx >= 0 ? startIdx : 0;
-          tabAnim.stopAnimation();
-          tabAnim.setValue(dragStartIdxRef.current);
-          if (startTab !== activeTabRef.current) {
-            activeTabRef.current = startTab;
-            if (isAdmin) {
-              setActiveAdminTab(startTab as AdminCollectionTab);
-            } else {
-              setActiveCollectionTab(startTab as ProfileCollectionTab);
-            }
-          }
-        },
-        onPanResponderMove: (_, gestureState) => {
-          const totalW = segmentsWidthRef.current || 300;
-          const count = isAdmin ? Math.max(1, visibleAdminTabs.length) : 3;
-          const segW = totalW / count;
-          const currentIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const clampedIdx = Math.max(0, Math.min(count - 1, currentIdx));
-          tabAnim.setValue(clampedIdx);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          setPageScrollEnabled(true);
-          const totalW = segmentsWidthRef.current || 300;
-          const count = isAdmin ? Math.max(1, visibleAdminTabs.length) : 3;
-          const segW = totalW / count;
-          const rawIdx = dragStartIdxRef.current + gestureState.dx / segW;
-          const snappedIdx = Math.round(Math.max(0, Math.min(count - 1, rawIdx)));
-          const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
-          if (order[snappedIdx]) {
-            switchCollectionTab(order[snappedIdx]);
-          }
-        },
-        onPanResponderTerminate: () => {
-          setPageScrollEnabled(true);
-          const order: string[] = isAdmin ? visibleAdminTabs : PROFILE_TAB_ORDER;
-          const currentIdx = order.indexOf(activeTabRef.current);
-          if (order.length > 0) {
-            switchCollectionTab(order[currentIdx >= 0 ? currentIdx : 0]);
-          }
-        },
-      }),
-    [isAdmin, switchCollectionTab, tabAnim, visibleAdminTabs]
-  );
 
   // User's star ratings map (memeId -> 1..5 stars)
   const [userStarRatings, setUserStarRatings] = useState<Record<string, number>>({});
@@ -1062,16 +986,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setReportModalVisible(true);
   };
 
-  const handleSubmitReport = () => {
+  const handleSubmitReport = async () => {
+    if (!selectedReason) {
+      setReportError('Lütfen bir rapor sebebi seçin.');
+      return;
+    }
     if (!reportDescription.trim()) {
       setReportError('Lütfen rapor nedenini kısaca açıklayın.');
       return;
     }
-    setReportModalVisible(false);
-    Alert.alert(
-      'Bildirim Alındı 🚩',
-      `"${selectedMeme.title}" başlıklı meme için raporunuz (#${selectedReason}) incelenmek üzere iletildi.`
-    );
+    try {
+      await reportsApi.create(selectedMeme.id, selectedReason, reportDescription.trim());
+      setReportModalVisible(false);
+      Alert.alert(
+        'Bildirim Alındı 🚩',
+        `"${selectedMeme.title}" başlıklı meme için raporunuz (#${selectedReason}) incelenmek üzere iletildi.`
+      );
+    } catch (err: any) {
+      setReportError(err?.message || 'Rapor gönderilemedi. Lütfen tekrar deneyin.');
+    }
   };
 
   const handleOpenTagSuggestModal = (meme: MemeItem) => {
@@ -1409,276 +1342,68 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           </View>
 
-          {/* SwiftUI TabsPickerStyle Segmented Picker right below Bio (tiny padding: 4 + sliding thumb) */}
+          {/* SwiftUI TabsPickerStyle Segmented Picker right below Bio (shared component) */}
           {(!isAdmin || visibleAdminTabs.length > 0) && (
-          <View style={styles.tabsPickerTrack}>
-            <View
-              style={styles.tabsSegmentsRow}
-              onLayout={(e) => {
-                const w = e.nativeEvent.layout.width;
-                if (w > 0) {
-                  segmentsWidthRef.current = w;
-                  setSegmentsWidth(w);
-                }
-              }}
-              {...pickerPanResponder.panHandlers}
-            >
-              {segmentsWidth > 0 && (
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.tabsPickerActiveThumb,
-                    {
-                      width: segmentsWidth / (isAdmin ? visibleAdminTabs.length : 3),
-                      backgroundColor: isAdmin
-                        ? activeAdminTab === 'approved_memes'
-                          ? CARTOON_COLORS.green
-                          : activeAdminTab === 'deleted_memes'
-                          ? '#F87171'
-                          : activeAdminTab === 'added_tags'
-                          ? CARTOON_COLORS.cyan
-                          : CARTOON_COLORS.orange
-                        : activeCollectionTab === 'uploaded'
-                        ? CARTOON_COLORS.yellow
-                        : activeCollectionTab === 'starred'
-                        ? CARTOON_COLORS.cyan
-                        : CARTOON_COLORS.green,
-                      transform: [
-                        {
-                          translateX:
-                            isAdmin && visibleAdminTabs.length <= 1
-                              ? 0
-                              : tabAnim.interpolate({
-                                  inputRange: isAdmin
-                                    ? visibleAdminTabs.map((_, i) => i)
-                                    : [0, 1, 2],
-                                  outputRange: isAdmin
-                                    ? visibleAdminTabs.map(
-                                        (_, i) => (segmentsWidth / visibleAdminTabs.length) * i
-                                      )
-                                    : [0, segmentsWidth / 3, (segmentsWidth / 3) * 2],
-                                  extrapolate: 'clamp',
-                                }),
-                        },
-                      ],
-                    },
-                  ]}
-                />
-              )}
-
-              {isAdmin ? (
-                <>
-                  {adminPermissions.manageUploads && (
-                  <Pressable
-                    onPress={() => switchCollectionTab('approved_memes')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'approved_memes';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeAdminTab === 'approved_memes' && styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {adminHistory?.approvedMemes?.length || 0} ✓
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeAdminTab === 'approved_memes' && styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Onaylanan
-                    </Text>
-                  </Pressable>
-                  )}
-
-                  {adminPermissions.manageDeletes && (
-                  <Pressable
-                    onPress={() => switchCollectionTab('deleted_memes')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'deleted_memes';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeAdminTab === 'deleted_memes' && styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {adminHistory?.deletedMemes?.length || 0} 🗑
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeAdminTab === 'deleted_memes' && styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Silinen
-                    </Text>
-                  </Pressable>
-                  )}
-
-                  {adminPermissions.manageTags && (
-                  <Pressable
-                    onPress={() => switchCollectionTab('added_tags')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'added_tags';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeAdminTab === 'added_tags' && styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {adminHistory?.addedTags?.length || 0} 🏷
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeAdminTab === 'added_tags' && styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Etiket
-                    </Text>
-                  </Pressable>
-                  )}
-
-                  {adminPermissions.manageReports && (
-                  <Pressable
-                    onPress={() => switchCollectionTab('reports_history')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'reports_history';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeAdminTab === 'reports_history' && styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {adminHistory?.reportsHistory?.length || 0} 🚩
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeAdminTab === 'reports_history' && styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Rapor
-                    </Text>
-                  </Pressable>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Pressable
-                    onPress={() => switchCollectionTab('uploaded')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'uploaded';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeCollectionTab === 'uploaded' &&
-                          styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {uploadedMemes.length}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeCollectionTab === 'uploaded' &&
-                          styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      Eklediğim
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => switchCollectionTab('starred')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'starred';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeCollectionTab === 'starred' &&
-                          styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {starredMemes.length} ★
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeCollectionTab === 'starred' &&
-                          styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      Yıldızlanan
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => switchCollectionTab('saved')}
-                    onPressIn={() => {
-                      touchDownTabRef.current = 'saved';
-                    }}
-                    style={styles.tabsPickerSegment}
-                  >
-                    <Text
-                      style={[
-                        styles.tabsPickerCountText,
-                        activeCollectionTab === 'saved' &&
-                          styles.tabsPickerCountActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {savedMemes.length} 📌
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tabsPickerLabelText,
-                        activeCollectionTab === 'saved' &&
-                          styles.tabsPickerLabelActive,
-                      ]}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      Kaydedilme
-                    </Text>
-                  </Pressable>
-                </>
-              )}
-            </View>
-          </View>
+            <CartoonSegmentedTabs
+              tabs={
+                (isAdmin
+                  ? visibleAdminTabs.map((tabKey): CartoonSegmentedTabItem<string> => {
+                      if (tabKey === 'approved_memes') {
+                        return {
+                          key: tabKey,
+                          label: 'Onaylanan',
+                          countText: `${adminHistory?.approvedMemes?.length || 0} ✓`,
+                          activeColor: CARTOON_COLORS.green,
+                        };
+                      }
+                      if (tabKey === 'deleted_memes') {
+                        return {
+                          key: tabKey,
+                          label: 'Silinen',
+                          countText: `${adminHistory?.deletedMemes?.length || 0} 🗑`,
+                          activeColor: '#F87171',
+                        };
+                      }
+                      if (tabKey === 'added_tags') {
+                        return {
+                          key: tabKey,
+                          label: 'Etiket',
+                          countText: `${adminHistory?.addedTags?.length || 0} 🏷`,
+                          activeColor: CARTOON_COLORS.cyan,
+                        };
+                      }
+                      return {
+                        key: tabKey,
+                        label: 'Rapor',
+                        countText: `${adminHistory?.reportsHistory?.length || 0} 🚩`,
+                        activeColor: CARTOON_COLORS.orange,
+                      };
+                    })
+                  : [
+                      {
+                        key: 'uploaded',
+                        label: 'Eklediğim',
+                        countText: uploadedMemes.length,
+                        activeColor: CARTOON_COLORS.yellow,
+                      },
+                      {
+                        key: 'starred',
+                        label: 'Yıldızlanan',
+                        countText: `${starredMemes.length} ★`,
+                        activeColor: CARTOON_COLORS.cyan,
+                      },
+                      {
+                        key: 'saved',
+                        label: 'Kaydedilme',
+                        countText: `${savedMemes.length} 📌`,
+                        activeColor: CARTOON_COLORS.green,
+                      },
+                    ]) as CartoonSegmentedTabItem<string>[]
+              }
+              activeKey={isAdmin ? activeAdminTab : activeCollectionTab}
+              onChange={(key) => switchCollectionTab(key)}
+              onDragStateChange={(dragging) => setPageScrollEnabled(!dragging)}
+            />
           )}
 
           {/* Quick Actions inside Profile Card */}
@@ -2610,63 +2335,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
     color: '#334155',
-  },
-  tabsPickerTrack: {
-    width: '100%',
-    backgroundColor: '#E2E8F0',
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 16,
-    padding: 4,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
-  tabsSegmentsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  tabsPickerActiveThumb: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#000000',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.18,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  tabsPickerSegment: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 2,
-    borderRadius: 12,
-    zIndex: 2,
-  },
-  tabsPickerCountText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 15,
-    color: '#475569',
-  },
-  tabsPickerCountActive: {
-    color: '#000000',
-  },
-  tabsPickerLabelText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11.5,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  tabsPickerLabelActive: {
-    ...CARTOON_FONTS.extraBold,
-    color: '#000000',
   },
   profileQuickActionsRow: {
     flexDirection: 'row',
