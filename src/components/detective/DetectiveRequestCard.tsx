@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
-import { Check, Award, MessageSquare, Film } from 'lucide-react-native';
+import { Check, Award, MessageSquare, Film, Clock } from 'lucide-react-native';
 import {
   CartoonCornerGloss,
   CARTOON_COLORS,
@@ -105,12 +105,33 @@ export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
               <Text style={styles.solvedPreviewTitle} numberOfLines={1}>
                 {correctSug.memeTitle || 'Onaylanan Çözüm'}
               </Text>
-              {request.addedToSystem && (
-                <View style={styles.addedToSystemBadge}>
-                  <Check size={11} color="#000000" strokeWidth={3.5} />
-                  <Text style={styles.addedToSystemBadgeText}>Sisteme Eklendi</Text>
-                </View>
-              )}
+              {(() => {
+                const cardStatus =
+                  request.addedMemeStatus ||
+                  (request.addedToSystem ? 'APPROVED' : 'NONE');
+                if (cardStatus === 'APPROVED') {
+                  return (
+                    <View style={styles.addedToSystemBadge}>
+                      <Check size={11} color="#000000" strokeWidth={3.5} />
+                      <Text style={styles.addedToSystemBadgeText}>Sisteme Eklendi</Text>
+                    </View>
+                  );
+                }
+                if (cardStatus === 'PENDING') {
+                  return (
+                    <View
+                      style={[
+                        styles.addedToSystemBadge,
+                        { backgroundColor: '#FEF08A' },
+                      ]}
+                    >
+                      <Clock size={11} color="#000000" strokeWidth={3} />
+                      <Text style={styles.addedToSystemBadgeText}>Ekleme Onayı Bekliyor</Text>
+                    </View>
+                  );
+                }
+                return null;
+              })()}
             </View>
           </View>
         )}

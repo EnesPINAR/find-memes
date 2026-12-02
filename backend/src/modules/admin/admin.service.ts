@@ -112,6 +112,21 @@ export class AdminService {
         }
       }
 
+      if (meme.detectiveSuggestionId) {
+        const linkedSug = await tx.detectiveSuggestion.update({
+          where: { id: meme.detectiveSuggestionId },
+          data: { addedToSystem: true },
+          select: { requestId: true },
+        }).catch(() => null);
+
+        if (linkedSug?.requestId) {
+          await tx.detectiveRequest.update({
+            where: { id: linkedSug.requestId },
+            data: { addedToSystem: true },
+          }).catch(() => null);
+        }
+      }
+
       if (meme.mediaUrl) {
         const uploadsMatch = meme.mediaUrl.match(/(\/uploads\/.+)$/);
         const normalizedPath = uploadsMatch ? uploadsMatch[1] : null;
@@ -164,9 +179,32 @@ export class AdminService {
 
     const cleanReason = reason?.trim() || 'Moderasyon kurallarına uygun değil';
 
-    await this.prisma.meme.update({
-      where: { id: memeId },
-      data: { status: MemeStatus.DELETED },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.meme.update({
+        where: { id: memeId },
+        data: {
+          status: MemeStatus.DELETED,
+          ...(meme.detectiveSuggestionId ? { detectiveSuggestionId: null } : {}),
+        },
+      });
+
+      if (meme.detectiveSuggestionId) {
+        const sug = await tx.detectiveSuggestion.update({
+          where: { id: meme.detectiveSuggestionId },
+          data: { addedToSystem: false },
+          select: { requestId: true },
+        }).catch(() => null);
+
+        if (sug?.requestId) {
+          await tx.detectiveRequest.updateMany({
+            where: {
+              id: sug.requestId,
+              correctSuggestionId: meme.detectiveSuggestionId,
+            },
+            data: { addedToSystem: false },
+          });
+        }
+      }
     });
 
     if (meme.uploaderId) {

@@ -37,6 +37,7 @@ import {
   UserProfile,
   isAdminOrCeo,
   isCeoRole,
+  getEffectiveAdminPermissions,
 } from './src/services/api';
 import { memeRequestsService } from './src/services/memeRequestsService';
 
@@ -45,7 +46,13 @@ enableScreens(true);
 export type RootStackParamList = {
   SearchHome: undefined;
   SearchResults: { query: string };
-  AddMeme: { defaultTag?: string; initialMediaUrl?: string; detectiveRequestId?: string } | undefined;
+  AddMeme: {
+    defaultTag?: string;
+    initialMediaUrl?: string;
+    detectiveRequestId?: string;
+    detectiveSuggestionId?: string;
+    pendingMemeId?: string;
+  } | undefined;
   Explore: undefined;
   Profile: undefined;
   Auth: undefined;
@@ -202,7 +209,13 @@ export default function App() {
     }
   };
 
-  const handleOpenAddMeme = (tag?: string, initialMediaUrl?: string, detectiveRequestId?: string) => {
+  const handleOpenAddMeme = (
+    tag?: string,
+    initialMediaUrl?: string,
+    detectiveRequestId?: string,
+    detectiveSuggestionId?: string,
+    pendingMemeId?: string
+  ) => {
     if (!currentUser) {
       Alert.alert(
         'Giriş Yapmalısınız 🔒',
@@ -213,7 +226,12 @@ export default function App() {
       }
       return;
     }
-    if (isAdminOrCeo(currentUser?.role)) {
+    const canAdminAddFromDetective =
+      isAdminOrCeo(currentUser?.role) &&
+      getEffectiveAdminPermissions(currentUser).manageUploads &&
+      Boolean(initialMediaUrl || detectiveRequestId || pendingMemeId);
+
+    if (isAdminOrCeo(currentUser?.role) && !canAdminAddFromDetective) {
       Alert.alert(
         'Yönetici Hesabı 🛡️',
         'Yönetici hesapları yeni meme ekleyemez. Meme yönetim ekranına yönlendiriliyorsunuz.'
@@ -230,6 +248,8 @@ export default function App() {
         defaultTag: targetTag,
         initialMediaUrl,
         detectiveRequestId,
+        detectiveSuggestionId,
+        pendingMemeId,
       });
     }
   };
@@ -389,6 +409,9 @@ export default function App() {
                   defaultTag={props.route.params?.defaultTag ?? activeDefaultTag}
                   initialMediaUrl={props.route.params?.initialMediaUrl}
                   detectiveRequestId={props.route.params?.detectiveRequestId}
+                  detectiveSuggestionId={props.route.params?.detectiveSuggestionId}
+                  pendingMemeId={props.route.params?.pendingMemeId}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
                   currentUserNickname={userNickname}
                 />
               )}
@@ -436,7 +459,9 @@ export default function App() {
                   onOpenDetail={(req) => {
                     props.navigation.navigate('MemeDetectiveDetail', { request: req });
                   }}
-                  onAddAsMeme={(url, requestId) => handleOpenAddMeme('', url, requestId)}
+                  onAddAsMeme={(url, requestId, suggestionId, pendingMemeId) =>
+                    handleOpenAddMeme('', url, requestId, suggestionId, pendingMemeId)
+                  }
                 />
               )}
             </Stack.Screen>
@@ -448,7 +473,9 @@ export default function App() {
                   currentUser={currentUser}
                   isAdmin={isAdminOrCeo(currentUser?.role)}
                   onBack={() => props.navigation.goBack()}
-                  onAddAsMeme={(url, requestId) => handleOpenAddMeme('', url, requestId)}
+                  onAddAsMeme={(url, requestId, suggestionId, pendingMemeId) =>
+                    handleOpenAddMeme('', url, requestId, suggestionId, pendingMemeId)
+                  }
                 />
               )}
             </Stack.Screen>

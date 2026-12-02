@@ -62,54 +62,103 @@ export class MemesService {
     const uniqueTags = Array.from(new Set(tagNames));
 
     const aspectRatio = finalAspectRatio;
+    const suggestionId = dto.detectiveSuggestionId?.trim() || undefined;
 
     // Use Prisma transaction to create meme and ensure tags exist
-    const meme = await this.prisma.$transaction(async (tx) => {
-      // Find or create tags
-      const tagRecords = await Promise.all(
-        uniqueTags.map(async (name) => {
-          return tx.tag.upsert({
-            where: { name },
-            update: {},
-            create: { name },
+    try {
+      const meme = await this.prisma.$transaction(async (tx) => {
+        let suggestion: { id: string; requestId: string } | null = null;
+        if (suggestionId) {
+          suggestion = await tx.detectiveSuggestion.findUnique({
+            where: { id: suggestionId },
+            select: { id: true, requestId: true },
           });
-        }),
-      );
+          if (!suggestion) {
+            throw new NotFoundException('Dedektif önerisi bulunamadı');
+          }
+          const existingMeme = await tx.meme.findUnique({
+            where: { detectiveSuggestionId: suggestionId },
+            select: { id: true, status: true },
+          });
+          if (existingMeme?.status === MemeStatus.PENDING) {
+            throw new ConflictException('Bu dedektif önerisi zaten admin onayında bekliyor.');
+          }
+          if (existingMeme?.status === MemeStatus.ACTIVE) {
+            throw new ConflictException('Bu dedektif önerisi daha önce sisteme eklenmiş.');
+          }
 
-      // Create Meme with status PENDING for admin moderation
-      const newMeme = await tx.meme.create({
-        data: {
-          title: dto.title.trim(),
-          mediaUrl: finalMediaUrl,
-          thumbnailUrl: finalThumbnailUrl,
-          mediaType: finalMediaType,
-          aspectRatio,
-          uploaderId: userId,
-          status: MemeStatus.PENDING,
-          tags: {
-            create: tagRecords.map((t) => ({
-              tagId: t.id,
-            })),
-          },
-        },
-        include: {
-          tags: { include: { tag: true } },
-          uploader: {
-            select: {
-              id: true,
-              username: true,
-              fullName: true,
-              avatarEmoji: true,
-              avatarBg: true,
+          const uploadsMatch = finalMediaUrl.match(/(\/uploads\/.+)$/i);
+          const normalizedPath = uploadsMatch ? uploadsMatch[1] : null;
+          const existingByUrl = await tx.meme.findFirst({
+            where: {
+              status: { in: [MemeStatus.ACTIVE, MemeStatus.PENDING] },
+              OR: [
+                { mediaUrl: finalMediaUrl },
+                ...(normalizedPath ? [{ mediaUrl: { endsWith: normalizedPath } }] : []),
+              ],
+            },
+            select: { id: true, status: true },
+          });
+          if (existingByUrl?.status === MemeStatus.PENDING) {
+            throw new ConflictException('Bu meme zaten admin onayında bekliyor.');
+          }
+          if (existingByUrl?.status === MemeStatus.ACTIVE) {
+            throw new ConflictException('Bu meme zaten sistemde mevcut.');
+          }
+        }
+
+        // Find or create tags
+        const tagRecords = await Promise.all(
+          uniqueTags.map(async (name) => {
+            return tx.tag.upsert({
+              where: { name },
+              update: {},
+              create: { name },
+            });
+          }),
+        );
+
+        // Create Meme with status PENDING for admin moderation
+        const newMeme = await tx.meme.create({
+          data: {
+            title: dto.title.trim(),
+            mediaUrl: finalMediaUrl,
+            thumbnailUrl: finalThumbnailUrl,
+            mediaType: finalMediaType,
+            aspectRatio,
+            uploaderId: userId,
+            status: MemeStatus.PENDING,
+            ...(suggestionId ? { detectiveSuggestionId: suggestionId } : {}),
+            tags: {
+              create: tagRecords.map((t) => ({
+                tagId: t.id,
+              })),
             },
           },
-        },
+          include: {
+            tags: { include: { tag: true } },
+            uploader: {
+              select: {
+                id: true,
+                username: true,
+                fullName: true,
+                avatarEmoji: true,
+                avatarBg: true,
+              },
+            },
+          },
+        });
+
+        return newMeme;
       });
 
-      return newMeme;
-    });
-
-    return this.formatMeme(meme);
+      return this.formatMeme(meme);
+    } catch (err: any) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('Bu dedektif önerisi daha önce sisteme eklenmiş.');
+      }
+      throw err;
+    }
   }
 
   async getExplore(query: ExploreQueryDto, currentUserId?: string) {

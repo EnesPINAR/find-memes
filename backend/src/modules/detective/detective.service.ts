@@ -3,7 +3,14 @@ import {
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
-import { DetectiveRequestStatus, Role } from '@prisma/client';
+import { DetectiveRequestStatus, MemeStatus, Role } from '@prisma/client';
+
+function normalizeMediaKey(url?: string | null): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  const uploadsMatch = trimmed.match(/(\/uploads\/.+)$/i);
+  return uploadsMatch ? uploadsMatch[1].toLowerCase() : trimmed;
+}
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CreateDetectiveRequestDto } from './dto/create-detective-request.dto';
 import { CreateDetectiveSuggestionDto } from './dto/create-detective-suggestion.dto';
@@ -54,25 +61,56 @@ export class DetectiveService {
           upvotes: {
             select: { userId: true },
           },
+          addedMeme: {
+            select: { id: true, status: true },
+          },
         },
       },
     };
   }
 
-  private formatRequest(req: any, currentUserId?: string) {
-    return {
-      id: req.id,
-      userId: req.userId,
-      userName: req.user?.username || req.user?.fullName || 'İsimsiz Dedektif',
-      userAvatar: req.user?.avatarEmoji || '🐹',
-      userAvatarBg: req.user?.avatarBg || '#FFE600',
-      title: req.title,
-      description: req.description,
-      createdAt: formatRelativeTimeTr(new Date(req.createdAt)),
-      status: req.status,
-      correctSuggestionId: req.correctSuggestionId || undefined,
-      addedToSystem: Boolean(req.addedToSystem),
-      suggestions: (req.suggestions || []).map((s: any) => ({
+  private async buildMediaStatusMap(): Promise<
+    Map<string, { status: 'APPROVED' | 'PENDING'; memeId: string }>
+  > {
+    const memes = await this.prisma.meme.findMany({
+      where: { status: { in: [MemeStatus.ACTIVE, MemeStatus.PENDING] } },
+      select: { id: true, mediaUrl: true, status: true },
+    });
+
+    const map = new Map<string, { status: 'APPROVED' | 'PENDING'; memeId: string }>();
+    for (const m of memes) {
+      const key = normalizeMediaKey(m.mediaUrl);
+      if (!key) continue;
+      if (m.status === MemeStatus.ACTIVE) {
+        map.set(key, { status: 'APPROVED', memeId: m.id });
+      } else if (m.status === MemeStatus.PENDING && map.get(key)?.status !== 'APPROVED') {
+        map.set(key, { status: 'PENDING', memeId: m.id });
+      }
+    }
+    return map;
+  }
+
+  private formatRequest(
+    req: any,
+    currentUserId?: string,
+    mediaStatusMap?: Map<string, { status: 'APPROVED' | 'PENDING'; memeId: string }>,
+  ) {
+    const formattedSuggestions = (req.suggestions || []).map((s: any) => {
+      let addedMemeStatus: 'NONE' | 'PENDING' | 'APPROVED' = 'NONE';
+      let addedMemeId: string | undefined = s.addedMeme?.id;
+      if (s.addedMeme?.status === MemeStatus.ACTIVE) {
+        addedMemeStatus = 'APPROVED';
+      } else if (s.addedMeme?.status === MemeStatus.PENDING) {
+        addedMemeStatus = 'PENDING';
+      } else if (mediaStatusMap) {
+        const mapped = mediaStatusMap.get(normalizeMediaKey(s.memeUrl));
+        if (mapped) {
+          addedMemeStatus = mapped.status;
+          addedMemeId = mapped.memeId;
+        }
+      }
+
+      return {
         id: s.id,
         requestId: s.requestId,
         userId: s.userId,
@@ -94,18 +132,48 @@ export class DetectiveService {
           ? (s.upvotes || []).some((u: any) => u.userId === currentUserId)
           : false,
         isCorrect: Boolean(s.isCorrect),
-      })),
+        addedToSystem: addedMemeStatus === 'APPROVED',
+        addedMemeStatus,
+        addedMemeId,
+      };
+    });
+
+    const pinned = formattedSuggestions.find(
+      (s: any) => s.id === req.correctSuggestionId,
+    );
+    const reqStatus: 'NONE' | 'PENDING' | 'APPROVED' = pinned
+      ? pinned.addedMemeStatus
+      : 'NONE';
+
+    return {
+      id: req.id,
+      userId: req.userId,
+      userName: req.user?.username || req.user?.fullName || 'İsimsiz Dedektif',
+      userAvatar: req.user?.avatarEmoji || '🐹',
+      userAvatarBg: req.user?.avatarBg || '#FFE600',
+      title: req.title,
+      description: req.description,
+      createdAt: formatRelativeTimeTr(new Date(req.createdAt)),
+      status: req.status,
+      correctSuggestionId: req.correctSuggestionId || undefined,
+      addedToSystem: reqStatus === 'APPROVED',
+      addedMemeStatus: reqStatus,
+      addedMemeId: pinned?.addedMemeId,
+      suggestions: formattedSuggestions,
     };
   }
 
   async getRequests(currentUserId?: string) {
-    const rows = await this.prisma.detectiveRequest.findMany({
-      where: { user: { isActive: true } },
-      orderBy: { createdAt: 'desc' },
-      include: this.getRequestInclude(),
-    });
+    const [rows, mediaStatusMap] = await Promise.all([
+      this.prisma.detectiveRequest.findMany({
+        where: { user: { isActive: true } },
+        orderBy: { createdAt: 'desc' },
+        include: this.getRequestInclude(),
+      }),
+      this.buildMediaStatusMap(),
+    ]);
 
-    return rows.map((r) => this.formatRequest(r, currentUserId));
+    return rows.map((r) => this.formatRequest(r, currentUserId, mediaStatusMap));
   }
 
   async createRequest(userId: string, dto: CreateDetectiveRequestDto) {
@@ -216,12 +284,20 @@ export class DetectiveService {
 
     const suggestion = await this.prisma.detectiveSuggestion.findFirst({
       where: { id: suggestionId, requestId },
+      include: { addedMeme: { select: { status: true } } },
     });
     if (!suggestion) {
       throw new NotFoundException('Öneri bulunamadı');
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (request.addedToSystem && request.correctSuggestionId) {
+        await tx.detectiveSuggestion.update({
+          where: { id: request.correctSuggestionId },
+          data: { addedToSystem: true },
+        });
+      }
+
       await tx.detectiveSuggestion.updateMany({
         where: { requestId },
         data: { isCorrect: false },
@@ -237,6 +313,9 @@ export class DetectiveService {
         data: {
           status: DetectiveRequestStatus.SOLVED,
           correctSuggestionId: suggestionId,
+          addedToSystem: Boolean(
+            suggestion.addedToSystem || suggestion.addedMeme?.status === 'ACTIVE',
+          ),
         },
         include: this.getRequestInclude(),
       });
@@ -255,7 +334,8 @@ export class DetectiveService {
       });
     }
 
-    return this.formatRequest(updated, userId);
+    const mediaStatusMap = await this.buildMediaStatusMap();
+    return this.formatRequest(updated, userId, mediaStatusMap);
   }
 
   async unmarkCorrect(requestId: string, userId: string, userRole: Role) {
@@ -271,6 +351,13 @@ export class DetectiveService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (request.addedToSystem && request.correctSuggestionId) {
+        await tx.detectiveSuggestion.update({
+          where: { id: request.correctSuggestionId },
+          data: { addedToSystem: true },
+        });
+      }
+
       await tx.detectiveSuggestion.updateMany({
         where: { requestId },
         data: { isCorrect: false },
@@ -287,7 +374,8 @@ export class DetectiveService {
       });
     });
 
-    return this.formatRequest(updated, userId);
+    const mediaStatusMap = await this.buildMediaStatusMap();
+    return this.formatRequest(updated, userId, mediaStatusMap);
   }
 
   async toggleUpvote(requestId: string, suggestionId: string, userId: string) {
@@ -334,12 +422,61 @@ export class DetectiveService {
       throw new NotFoundException('İstek bulunamadı');
     }
 
-    const updated = await this.prisma.detectiveRequest.update({
-      where: { id: requestId },
-      data: { addedToSystem: true },
-      include: this.getRequestInclude(),
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (request.correctSuggestionId) {
+        await tx.detectiveSuggestion.update({
+          where: { id: request.correctSuggestionId },
+          data: { addedToSystem: true },
+        });
+      }
+
+      return tx.detectiveRequest.update({
+        where: { id: requestId },
+        data: { addedToSystem: true },
+        include: this.getRequestInclude(),
+      });
     });
 
-    return this.formatRequest(updated, userId);
+    const mediaStatusMap = await this.buildMediaStatusMap();
+    return this.formatRequest(updated, userId, mediaStatusMap);
+  }
+
+  async deleteRequest(requestId: string, userId: string) {
+    const request = await this.prisma.detectiveRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        suggestions: { select: { id: true } },
+      },
+    });
+    if (!request) {
+      throw new NotFoundException('İstek bulunamadı');
+    }
+    if (request.userId !== userId) {
+      throw new ForbiddenException('Yalnızca gönderi sahibi bu isteği silebilir');
+    }
+
+    const suggestionIds = request.suggestions.map((s) => s.id);
+
+    await this.prisma.$transaction(async (tx) => {
+      if (suggestionIds.length > 0) {
+        await tx.meme.updateMany({
+          where: { detectiveSuggestionId: { in: suggestionIds } },
+          data: { detectiveSuggestionId: null },
+        });
+      }
+
+      await tx.notification.deleteMany({
+        where: {
+          targetType: 'detective_request',
+          targetId: requestId,
+        },
+      });
+
+      await tx.detectiveRequest.delete({
+        where: { id: requestId },
+      });
+    });
+
+    return { message: 'Dedektif gönderisi silindi' };
   }
 }

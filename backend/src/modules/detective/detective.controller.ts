@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -128,5 +129,16 @@ export class DetectiveController {
     @CurrentUser('id') userId: string,
   ) {
     return this.detectiveService.markAddedToSystem(requestId, userId);
+  }
+
+  @Delete('requests/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Dedektif gönderisini sahibi tarafından sil' })
+  async deleteRequest(
+    @Param('id', ParseUUIDPipe) requestId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.detectiveService.deleteRequest(requestId, userId);
   }
 }

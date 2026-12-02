@@ -633,7 +633,7 @@ export const memesApi = {
   },
 
   async upload(
-    data: FormData | { title: string; tags: string; mediaUrl?: string; mediaType?: string; aspectRatio?: number }
+    data: FormData | { title: string; tags: string; mediaUrl?: string; mediaType?: string; aspectRatio?: number; detectiveSuggestionId?: string }
   ) {
     if (typeof FormData !== 'undefined' && data instanceof FormData) {
       return uploadFormData<any>('/api/memes/upload', data);
@@ -1074,6 +1074,12 @@ export const detectiveApi = {
   async markAddedToSystem(requestId: string): Promise<any> {
     return request<any>(`/api/detective/requests/${requestId}/mark-added`, {
       method: 'POST',
+    });
+  },
+
+  async deleteRequest(requestId: string): Promise<{ message: string }> {
+    return request<{ message: string }>(`/api/detective/requests/${requestId}`, {
+      method: 'DELETE',
     });
   },
 };

@@ -85,11 +85,13 @@ model Meme {
   uploaderId     String
   rating         Float               @default(0.0)
   ratingCount    Int                 @default(0)
-  status         MemeStatus          @default(PENDING)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
+  status              MemeStatus          @default(PENDING)
+  detectiveSuggestionId String?           @unique
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
-  uploader       User                @relation("UserMemes", fields: [uploaderId], references: [id], onDelete: Cascade)
+  uploader            User                @relation("UserMemes", fields: [uploaderId], references: [id], onDelete: Cascade)
+  detectiveSuggestion DetectiveSuggestion? @relation(fields: [detectiveSuggestionId], references: [id], onDelete: SetNull)
   tags           MemeTag[]
   ratings        Rating[]
   savedBy        SavedMeme[]
@@ -233,13 +235,15 @@ model DetectiveSuggestion {
   memeUrl   String
   memeTitle String?
   comment   String?
-  isCorrect Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isCorrect     Boolean  @default(false)
+  addedToSystem Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  request DetectiveRequest            @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  user    User                        @relation("UserDetectiveSuggestions", fields: [userId], references: [id], onDelete: Cascade)
-  upvotes DetectiveSuggestionUpvote[]
+  request   DetectiveRequest            @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user      User                        @relation("UserDetectiveSuggestions", fields: [userId], references: [id], onDelete: Cascade)
+  upvotes   DetectiveSuggestionUpvote[]
+  addedMeme Meme?
 
   @@index([requestId, createdAt(sort: Desc)])
   @@index([userId])

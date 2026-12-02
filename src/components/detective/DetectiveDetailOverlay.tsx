@@ -21,6 +21,7 @@ import {
   X,
   Check,
   CheckCircle2,
+  Clock,
   ThumbsUp,
   MessageSquare,
   Award,
@@ -30,6 +31,7 @@ import {
   Send,
   Link2,
   Maximize2,
+  Trash2,
 } from 'lucide-react-native';
 import {
   CartoonButton,
@@ -71,7 +73,15 @@ interface DetectiveDetailOverlayProps {
   onMarkAsCorrect: (suggestion: MemeSuggestion) => void;
   onToggleUpvote: (suggestionId: string) => void;
   onOpenLightbox: (image: { url: string; title?: string }) => void;
-  onAddAsMeme?: (mediaUrl: string, requestId?: string) => void;
+  onAddAsMeme?: (
+    mediaUrl: string,
+    requestId?: string,
+    suggestionId?: string,
+    pendingMemeId?: string
+  ) => void;
+  canAdminAddToSystem?: boolean;
+  onDeleteRequest?: () => void;
+  isDeletingRequest?: boolean;
   onPickFromDevice: () => void;
   onOpenLinkModal: () => void;
   onOpenSystemMemePicker: () => void;
@@ -101,6 +111,9 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
   onToggleUpvote,
   onOpenLightbox,
   onAddAsMeme,
+  canAdminAddToSystem = false,
+  onDeleteRequest,
+  isDeletingRequest = false,
   onPickFromDevice,
   onOpenLinkModal,
   onOpenSystemMemePicker,
@@ -180,6 +193,29 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
 
               <Text style={styles.detailTitle}>{request.title}</Text>
               <Text style={styles.detailDescription}>{request.description}</Text>
+
+              {isOwnerOfSelected && onDeleteRequest && (
+                <View style={styles.ownerDeleteRow}>
+                  <Pressable
+                    onPress={() => {
+                      if (!isDeletingRequest) {
+                        onDeleteRequest();
+                      }
+                    }}
+                    disabled={isDeletingRequest}
+                    style={({ pressed }) => [
+                      styles.ownerDeleteBtn,
+                      pressed && { opacity: 0.8 },
+                      isDeletingRequest && { opacity: 0.6 },
+                    ]}
+                  >
+                    <Trash2 size={14} color="#DC2626" strokeWidth={2.8} />
+                    <Text style={styles.ownerDeleteBtnText}>
+                      {isDeletingRequest ? 'Siliniyor...' : 'Gönderiyi Sil'}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           </View>
 
@@ -283,25 +319,81 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
                   </Pressable>
                 </View>
 
-                {request.addedToSystem ? (
-                  <View style={styles.addedToSystemBanner}>
-                    <CheckCircle2 size={16} color="#000000" strokeWidth={2.8} />
-                    <Text style={styles.addedToSystemBannerText}>
-                      Bu meme sisteme eklendi
-                    </Text>
-                  </View>
-                ) : !isAdmin && onAddAsMeme && pinnedSuggestion.memeUrl ? (
-                  <CartoonButton
-                    label="Meme Olarak Ekle"
-                    onPress={() => onAddAsMeme(pinnedSuggestion.memeUrl, request.id)}
-                    bgColor={CARTOON_COLORS.yellow}
-                    icon={<Plus size={16} color="#000000" strokeWidth={3} />}
-                    borderRadius={14}
-                    shadowSize={2.5}
-                    style={styles.addAsMemeBtn}
-                    faceStyle={styles.addAsMemeBtnFace}
-                  />
-                ) : null}
+                {(() => {
+                  const pinnedStatus =
+                    pinnedSuggestion.addedMemeStatus ||
+                    (pinnedSuggestion.addedToSystem || request.addedToSystem
+                      ? 'APPROVED'
+                      : 'NONE');
+                  if (pinnedStatus === 'APPROVED') {
+                    return (
+                      <View style={styles.addedToSystemBanner}>
+                        <CheckCircle2 size={16} color="#000000" strokeWidth={2.8} />
+                        <Text style={styles.addedToSystemBannerText}>
+                          Bu meme sisteme eklendi
+                        </Text>
+                      </View>
+                    );
+                  }
+                  if (pinnedStatus === 'PENDING') {
+                    const pendingMemeId = pinnedSuggestion.addedMemeId || request.addedMemeId;
+                    if (canAdminAddToSystem && onAddAsMeme && pinnedSuggestion.memeUrl) {
+                      return (
+                        <CartoonButton
+                          label="Sisteme Ekle"
+                          onPress={() =>
+                            onAddAsMeme(
+                              pinnedSuggestion.memeUrl,
+                              request.id,
+                              pinnedSuggestion.id,
+                              pendingMemeId
+                            )
+                          }
+                          bgColor={CARTOON_COLORS.green}
+                          icon={<Plus size={16} color="#000000" strokeWidth={3} />}
+                          borderRadius={14}
+                          shadowSize={2.5}
+                          style={styles.addAsMemeBtn}
+                          faceStyle={styles.addAsMemeBtnFace}
+                        />
+                      );
+                    }
+                    return (
+                      <View
+                        style={[
+                          styles.addedToSystemBanner,
+                          { backgroundColor: '#FEF08A' },
+                        ]}
+                      >
+                        <Clock size={16} color="#000000" strokeWidth={2.8} />
+                        <Text style={styles.addedToSystemBannerText}>
+                          Sisteme eklenmek için onay bekleniyor
+                        </Text>
+                      </View>
+                    );
+                  }
+                  if ((!isAdmin || canAdminAddToSystem) && onAddAsMeme && pinnedSuggestion.memeUrl) {
+                    return (
+                      <CartoonButton
+                        label={canAdminAddToSystem ? 'Sisteme Ekle' : 'Meme Olarak Ekle'}
+                        onPress={() =>
+                          onAddAsMeme(
+                            pinnedSuggestion.memeUrl,
+                            request.id,
+                            pinnedSuggestion.id
+                          )
+                        }
+                        bgColor={canAdminAddToSystem ? CARTOON_COLORS.green : CARTOON_COLORS.yellow}
+                        icon={<Plus size={16} color="#000000" strokeWidth={3} />}
+                        borderRadius={14}
+                        shadowSize={2.5}
+                        style={styles.addAsMemeBtn}
+                        faceStyle={styles.addAsMemeBtnFace}
+                      />
+                    );
+                  }
+                  return null;
+                })()}
               </View>
             </View>
           )}
@@ -716,6 +808,26 @@ const styles = StyleSheet.create({
     color: '#1E293B',
     lineHeight: 20,
     marginBottom: 12,
+  },
+  ownerDeleteRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  ownerDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 2,
+    borderColor: '#DC2626',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  ownerDeleteBtnText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 12,
+    color: '#DC2626',
   },
   reqTagsRow: {
     flexDirection: 'row',

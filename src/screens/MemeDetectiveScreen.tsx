@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
   BackHandler,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -29,7 +30,7 @@ import { DetectiveNewRequestModal } from '../components/detective/DetectiveNewRe
 import { DetectiveSystemMemePickerModal } from '../components/detective/DetectiveSystemMemePickerModal';
 import { memeRequestsService } from '../services/memeRequestsService';
 import { MemeRequestItem, MemeSuggestion } from '../types/memeRequest';
-import { UserProfile, memesApi, resolveMediaUrl } from '../services/api';
+import { UserProfile, getEffectiveAdminPermissions, memesApi, resolveMediaUrl } from '../services/api';
 
 interface MemeDetectiveScreenProps {
   onBackToHome: () => void;
@@ -37,7 +38,12 @@ interface MemeDetectiveScreenProps {
   currentUser?: UserProfile | null;
   isAdmin?: boolean;
   onOpenDetail?: (request: MemeRequestItem) => void;
-  onAddAsMeme?: (mediaUrl: string, requestId?: string) => void;
+  onAddAsMeme?: (
+    mediaUrl: string,
+    requestId?: string,
+    suggestionId?: string,
+    pendingMemeId?: string
+  ) => void;
 }
 
 type FilterTab = 'all' | 'open' | 'solved';
@@ -367,6 +373,48 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
     }
   };
 
+  const [isDeletingRequest, setIsDeletingRequest] = useState(false);
+
+  const performDeleteRequest = async (requestId: string) => {
+    setIsDeletingRequest(true);
+    try {
+      await memeRequestsService.deleteRequest(requestId);
+      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setDetailModalVisible(false);
+      setSelectedRequest(null);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.alert('Dedektif gönderisi silindi.');
+      } else {
+        Alert.alert('Silindi', 'Dedektif gönderisi silindi.');
+      }
+    } catch (err: any) {
+      Alert.alert('Hata', err?.message || 'Gönderi silinemedi.');
+    } finally {
+      setIsDeletingRequest(false);
+    }
+  };
+
+  const handleDeleteRequest = () => {
+    if (!selectedRequest || !isOwnerOfSelected || isDeletingRequest) return;
+    const targetId = selectedRequest.id;
+    const confirmMsg =
+      'Bu dedektif gönderisi kalıcı olarak silinsin mi? (Bu gönderi üzerinden sisteme eklenen memeler silinmez.)';
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(confirmMsg)) {
+        performDeleteRequest(targetId);
+      }
+      return;
+    }
+    Alert.alert('Gönderiyi Sil', confirmMsg, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: () => performDeleteRequest(targetId),
+      },
+    ]);
+  };
+
   // Handle Upvote
   const handleToggleUpvote = async (suggestionId: string) => {
     if (!selectedRequest) return;
@@ -455,6 +503,8 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
       setIsCreatingRequest(false);
     }
   };
+
+  const canApproveUploads = isAdmin && getEffectiveAdminPermissions(currentUser).manageUploads;
 
   // Pinned Suggestion (if request is solved)
   const pinnedSuggestion = useMemo(() => {
@@ -658,12 +708,15 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
           onOpenLightbox={setLightboxImage}
           onAddAsMeme={
             onAddAsMeme
-              ? (mediaUrl, requestId) => {
+              ? (mediaUrl, requestId, suggestionId, pendingMemeId) => {
                   setDetailModalVisible(false);
-                  onAddAsMeme(mediaUrl, requestId);
+                  onAddAsMeme(mediaUrl, requestId, suggestionId, pendingMemeId);
                 }
               : undefined
           }
+          canAdminAddToSystem={canApproveUploads}
+          onDeleteRequest={isOwnerOfSelected ? handleDeleteRequest : undefined}
+          isDeletingRequest={isDeletingRequest}
           onPickFromDevice={handlePickFromDevice}
           onOpenLinkModal={() => setLinkModalVisible(true)}
           onOpenSystemMemePicker={() => setMemeSearchModalVisible(true)}

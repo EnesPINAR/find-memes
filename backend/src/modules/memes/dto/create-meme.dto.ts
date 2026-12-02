@@ -37,4 +37,12 @@ export class CreateMemeDto {
   @IsOptional()
   @IsString()
   mediaType?: 'IMAGE' | 'VIDEO';
+
+  @ApiPropertyOptional({
+    example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+    description: 'Meme Dedektifi önerisinden ekleniyorsa ilgili öneri ID',
+  })
+  @IsOptional()
+  @IsString()
+  detectiveSuggestionId?: string;
 }

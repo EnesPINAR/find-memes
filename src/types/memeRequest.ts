@@ -1,3 +1,5 @@
+export type DetectiveAddedStatus = 'NONE' | 'PENDING' | 'APPROVED';
+
 export interface MemeSuggestion {
   id: string;
   requestId: string;
@@ -13,6 +15,9 @@ export interface MemeSuggestion {
   upvotes: number;
   hasUpvoted?: boolean;
   isCorrect: boolean;
+  addedToSystem?: boolean;
+  addedMemeStatus?: DetectiveAddedStatus;
+  addedMemeId?: string;
 }
 
 export interface MemeRequestItem {
@@ -28,4 +33,6 @@ export interface MemeRequestItem {
   correctSuggestionId?: string;
   suggestions: MemeSuggestion[];
   addedToSystem?: boolean;
+  addedMemeStatus?: DetectiveAddedStatus;
+  addedMemeId?: string;
 }

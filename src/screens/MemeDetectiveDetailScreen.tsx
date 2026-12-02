@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Alert } from 'react-native';
+import { View, Alert, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -9,7 +9,7 @@ import { DetectiveLinkModal } from '../components/detective/DetectiveLinkModal';
 import { DetectiveSystemMemePickerModal } from '../components/detective/DetectiveSystemMemePickerModal';
 import { memeRequestsService } from '../services/memeRequestsService';
 import { MemeRequestItem, MemeSuggestion } from '../types/memeRequest';
-import { UserProfile, memesApi, resolveMediaUrl } from '../services/api';
+import { UserProfile, getEffectiveAdminPermissions, memesApi, resolveMediaUrl } from '../services/api';
 
 interface MemeDetectiveDetailScreenProps {
   request: MemeRequestItem;
@@ -17,7 +17,12 @@ interface MemeDetectiveDetailScreenProps {
   isAdmin?: boolean;
   onBack: () => void;
   onRequestUpdated?: (updated: MemeRequestItem) => void;
-  onAddAsMeme?: (mediaUrl: string, requestId?: string) => void;
+  onAddAsMeme?: (
+    mediaUrl: string,
+    requestId?: string,
+    suggestionId?: string,
+    pendingMemeId?: string
+  ) => void;
 }
 
 export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps> = ({
@@ -41,6 +46,8 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
     mimeType?: string | null;
   } | null>(null);
   const [isSubmittingSug, setIsSubmittingSug] = useState(false);
+  const [isDeletingRequest, setIsDeletingRequest] = useState(false);
+  const canApproveUploads = isAdmin && getEffectiveAdminPermissions(currentUser).manageUploads;
 
   // System Meme Search & Picker State
   const [memeSearchModalVisible, setMemeSearchModalVisible] = useState(false);
@@ -241,6 +248,44 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
     }
   };
 
+  const performDeleteRequest = async (requestId: string) => {
+    setIsDeletingRequest(true);
+    try {
+      await memeRequestsService.deleteRequest(requestId);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.alert('Dedektif gönderisi silindi.');
+      } else {
+        Alert.alert('Silindi', 'Dedektif gönderisi silindi.');
+      }
+      onBack();
+    } catch (err: any) {
+      Alert.alert('Hata', err?.message || 'Gönderi silinemedi.');
+    } finally {
+      setIsDeletingRequest(false);
+    }
+  };
+
+  const handleDeleteRequest = () => {
+    if (!selectedRequest || !isOwnerOfSelected || isDeletingRequest) return;
+    const targetId = selectedRequest.id;
+    const confirmMsg =
+      'Bu dedektif gönderisi kalıcı olarak silinsin mi? (Bu gönderi üzerinden sisteme eklenen memeler silinmez.)';
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(confirmMsg)) {
+        performDeleteRequest(targetId);
+      }
+      return;
+    }
+    Alert.alert('Gönderiyi Sil', confirmMsg, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: () => performDeleteRequest(targetId),
+      },
+    ]);
+  };
+
   // Upvote
   const handleToggleUpvote = async (suggestionId: string) => {
     if (!selectedRequest) return;
@@ -343,6 +388,9 @@ export const MemeDetectiveDetailScreen: React.FC<MemeDetectiveDetailScreenProps>
         onToggleUpvote={handleToggleUpvote}
         onOpenLightbox={setLightboxImage}
         onAddAsMeme={onAddAsMeme}
+        canAdminAddToSystem={canApproveUploads}
+        onDeleteRequest={isOwnerOfSelected ? handleDeleteRequest : undefined}
+        isDeletingRequest={isDeletingRequest}
         onPickFromDevice={handlePickFromDevice}
         onOpenLinkModal={() => setLinkModalVisible(true)}
         onOpenSystemMemePicker={() => setMemeSearchModalVisible(true)}

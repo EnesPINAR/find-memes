@@ -139,4 +139,8 @@ export const memeRequestsService = {
     const updated = await detectiveApi.markAddedToSystem(requestId);
     return formatRequestUrls(updated);
   },
+
+  async deleteRequest(requestId: string): Promise<void> {
+    await detectiveApi.deleteRequest(requestId);
+  },
 };

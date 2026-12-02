@@ -34,7 +34,7 @@ import {
 } from '../components/add-meme/AddMemeMediaSection';
 import { AddMemeTagsSection } from '../components/add-meme/AddMemeTagsSection';
 import { MemeItem } from '../types/meme';
-import { memesApi, resolveMediaUrl } from '../services/api';
+import { adminApi, memesApi, resolveMediaUrl } from '../services/api';
 import { extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
 
 interface AddMemeScreenProps {
@@ -44,6 +44,9 @@ interface AddMemeScreenProps {
   defaultTag?: string;
   initialMediaUrl?: string;
   detectiveRequestId?: string;
+  detectiveSuggestionId?: string;
+  pendingMemeId?: string;
+  isAdmin?: boolean;
   currentUserNickname?: string;
 }
 
@@ -58,6 +61,9 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   defaultTag = '',
   initialMediaUrl = '',
   detectiveRequestId,
+  detectiveSuggestionId,
+  pendingMemeId,
+  isAdmin = false,
   currentUserNickname = 'enes',
 }) => {
   const insets = useSafeAreaInsets();
@@ -392,7 +398,13 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
 
     try {
       let res: any = null;
-      if (hasDeviceMedia && selectedMedia) {
+      if (isAdmin && pendingMemeId) {
+        await adminApi.approvePendingMeme(pendingMemeId, {
+          title: cleanTitle,
+          tags: finalTags,
+        });
+        createdMemeId = pendingMemeId;
+      } else if (hasDeviceMedia && selectedMedia) {
         let uploadUri = selectedMedia.uri;
         let fileName =
           selectedMedia.fileName ||
@@ -435,6 +447,9 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
         }
         formData.append('title', cleanTitle);
         formData.append('tags', finalTags.join(','));
+        if (detectiveSuggestionId) {
+          formData.append('detectiveSuggestionId', detectiveSuggestionId);
+        }
         res = await memesApi.upload(formData);
       } else if (effectiveMedia.uri) {
         const uploadsMatch = effectiveMedia.uri.match(/(\/uploads\/.+)$/);
@@ -444,11 +459,15 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           tags: finalTags.join(','),
           mediaUrl: submitUrl,
           mediaType: effectiveMedia.mediaType === 'video' ? 'VIDEO' : 'IMAGE',
+          ...(detectiveSuggestionId ? { detectiveSuggestionId } : {}),
         });
       }
 
       if (res && res.id) {
         createdMemeId = res.id;
+        if (isAdmin) {
+          await adminApi.approvePendingMeme(res.id);
+        }
       }
       if (res && (res.imageUrl || res.mediaUrl)) {
         resolvedImageUrl = resolveMediaUrl(res.imageUrl || res.mediaUrl);
@@ -484,12 +503,17 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           : 'Kullanıcı tarafından eklendi.',
     };
 
-    const confirmMsg = `"${cleanTitle}" başlıklı meme moderatör onayına iletildi. Onaylandıktan sonra keşfet ve arama sonuçlarında yayınlanacaktır.`;
+    const confirmTitle = isAdmin
+      ? 'Meme Sisteme Eklendi! 🚀'
+      : 'Meme Onaya Gönderildi! ⏳🎉';
+    const confirmMsg = isAdmin
+      ? `"${cleanTitle}" başlıklı meme onaylandı ve keşfet ile arama sonuçlarında yayınlandı.`
+      : `"${cleanTitle}" başlıklı meme moderatör onayına iletildi. Onaylandıktan sonra keşfet ve arama sonuçlarında yayınlanacaktır.`;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.alert(`Meme Onaya Gönderildi! ⏳🎉\n\n${confirmMsg}`);
+      window.alert(`${confirmTitle}\n\n${confirmMsg}`);
       onAddMeme(pendingMemeItem);
     } else {
-      Alert.alert('Meme Onaya Gönderildi! ⏳🎉', confirmMsg, [
+      Alert.alert(confirmTitle, confirmMsg, [
         {
           text: 'Tamam',
           onPress: () => {
