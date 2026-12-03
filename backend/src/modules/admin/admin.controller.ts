@@ -20,6 +20,13 @@ import {
 import { AdminService } from './admin.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminPermissionsDto } from './dto/update-admin-permissions.dto';
+import {
+  ApprovePendingMemeDto,
+  RejectPendingMemeDto,
+  RejectDeleteRequestDto,
+  UpdateReportStatusDto,
+  AdminUpdateMemeDto,
+} from './dto/admin-actions.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AdminPermissionGuard } from '../../common/guards/admin-permission.guard';
@@ -65,7 +72,7 @@ export class AdminController {
   @ApiResponse({ status: 200, description: 'Meme onaylandı ve yayına alındı' })
   async approvePendingMeme(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto?: { title?: string; tags?: string[]; aspectRatio?: number },
+    @Body() dto?: ApprovePendingMemeDto,
   ) {
     return this.adminService.approvePendingMeme(id, dto);
   }
@@ -76,7 +83,7 @@ export class AdminController {
   @ApiResponse({ status: 200, description: 'Meme reddedildi' })
   async rejectPendingMeme(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body?: { reason?: string },
+    @Body() body?: RejectPendingMemeDto,
   ) {
     return this.adminService.rejectPendingMeme(id, body?.reason);
   }
@@ -109,9 +116,9 @@ export class AdminController {
   @ApiResponse({ status: 200, description: 'Silme talebi reddedildi' })
   async rejectDeleteRequest(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('note') note?: string,
+    @Body() body?: RejectDeleteRequestDto,
   ) {
-    return this.adminService.rejectDeleteRequest(id, note);
+    return this.adminService.rejectDeleteRequest(id, body?.note);
   }
 
   // ==================== SUGGESTED TAGS ====================
@@ -158,10 +165,9 @@ export class AdminController {
   @ApiResponse({ status: 200, description: 'Şikayet durumu güncellendi' })
   async updateReportStatus(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('status') status: ReportStatus,
-    @Body('dismissReason') dismissReason?: string,
+    @Body() dto: UpdateReportStatusDto,
   ) {
-    return this.adminService.updateReportStatus(id, status, dismissReason);
+    return this.adminService.updateReportStatus(id, dto.status, dto.dismissReason);
   }
 
   @Post('reports/:id/remove-meme')
@@ -180,7 +186,7 @@ export class AdminController {
   @ApiResponse({ status: 200, description: 'Meme güncellendi' })
   async updateMeme(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: { title?: string; tags?: string[] },
+    @Body() dto: AdminUpdateMemeDto,
   ) {
     return this.adminService.updateMeme(id, dto);
   }

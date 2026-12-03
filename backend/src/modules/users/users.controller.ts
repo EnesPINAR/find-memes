@@ -14,6 +14,7 @@ import { UsersService } from './users.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
+import { SetNotificationReadDto } from './dto/set-notification-read.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
@@ -113,7 +114,7 @@ export class UsersController {
   async setNotificationRead(
     @CurrentUser('id') userId: string,
     @Param('id') notificationId: string,
-    @Body() body: { isRead?: boolean },
+    @Body() body: SetNotificationReadDto,
   ) {
     return this.usersService.setNotificationRead(
       userId,

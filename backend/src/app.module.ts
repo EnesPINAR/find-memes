@@ -27,6 +27,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     }),
     ThrottlerModule.forRoot([
       {
+        name: 'default',
         ttl: 60000,
         limit: 120, // 120 requests per minute
       },

@@ -47,7 +47,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "tunnel": "node scripts/start-tunnel.mjs"
+    "tunnel": "node scripts/start-tunnel.mjs",
+    "audit:security": "npm audit --audit-level=high && cd backend && npm audit --audit-level=high"
   },
   "private": true
 }
