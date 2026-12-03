@@ -20,7 +20,6 @@ import {
   ArrowLeft,
   Plus,
   Compass,
-  Star,
   Edit3,
   Trash2,
   Clock,
@@ -70,6 +69,7 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
+import { MemeMasonryCard } from '../components/cartoon/MemeMasonryCard';
 import {
   CartoonSegmentedTabs,
   CartoonSegmentedTabItem,
@@ -1127,136 +1127,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const isPendingDelete =
     pendingDeleteMemeIds.includes(activeMeme.id) || activeMeme.status === 'PENDING_DELETE';
 
-  // Exact Masonry Pin design matching ExploreScreen.tsx
+  // Shared Masonry Card (Explore + Search + Profile)
   const renderMasonryPin = (meme: MemeItem) => {
     const cardHeight = getPinHeight(meme);
-    const formattedAvg = getFormattedRating(meme);
-    const itemUploader = `@${meme.uploaderNickname || 'anonim'}`;
+    const avgRating = Number(getFormattedRating(meme).replace(',', '.'));
     const isMemePendingUpload = meme.status === 'PENDING';
     const isMemePendingDelete =
       pendingDeleteMemeIds.includes(meme.id) || meme.status === 'PENDING_DELETE';
-    const isVideo = isVideoUrl(meme.imageUrl, meme.mediaType);
-    const ytId = isVideo ? extractYouTubeVideoId(meme.imageUrl) : null;
 
     return (
-      <View key={meme.id} style={styles.pinItemContainer}>
-        <CartoonCard
-          onPress={() => handleOpenMemeDetail(meme)}
-          borderRadius={20}
-          shadowOffset={4}
-          showGloss={false}
-          style={[styles.pinCardWrapper, { height: cardHeight }]}
-          contentStyle={[styles.pinCardInner, { height: cardHeight }]}
-        >
-          {isVideo ? (
-            <View
-              style={{
-                width: '100%',
-                height: cardHeight,
-                backgroundColor: '#0F172A',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {ytId ? (
-                <ExpoImage
-                  source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
-                  style={[styles.pinCardImage, { height: cardHeight }]}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={150}
-                />
-              ) : meme.thumbnailUrl ? (
-                <ExpoImage
-                  source={{ uri: meme.thumbnailUrl }}
-                  style={[styles.pinCardImage, { height: cardHeight }]}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  transition={150}
-                />
-              ) : null}
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  backgroundColor: CARTOON_COLORS.yellow,
-                  borderWidth: 2.5,
-                  borderColor: '#000000',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingLeft: 3,
-                }}
-              >
-                <Play
-                  size={20}
-                  color="#000000"
-                  fill={CARTOON_COLORS.yellow}
-                  strokeWidth={2.5}
-                />
-              </View>
-            </View>
-          ) : (meme.thumbnailUrl || meme.imageUrl) ? (
-            <ExpoImage
-              source={{ uri: meme.thumbnailUrl || meme.imageUrl }}
-              style={[styles.pinCardImage, { height: cardHeight }]}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={150}
-            />
-          ) : null}
-
-          {/* Top Right Uploader Handle on Pin (Exact match with ExploreScreen) */}
-          <View style={styles.pinTopRightUploader} pointerEvents="none">
-            <Text
-              numberOfLines={1}
-              style={[styles.pinUploaderText, styles.pinUploaderStroke]}
-            >
-              {itemUploader}
-            </Text>
-            <Text numberOfLines={1} style={styles.pinUploaderText}>
-              {itemUploader}
-            </Text>
-          </View>
-
-          {/* Pending Approval / Deletion Badge */}
-          {(isMemePendingUpload || isMemePendingDelete) && (
-            <View style={styles.pinPendingBadge} pointerEvents="none">
-              <Clock size={10} color="#000000" strokeWidth={2.8} />
-              <Text style={styles.pinPendingBadgeText}>
-                {isMemePendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
-              </Text>
-            </View>
-          )}
-
-          {/* Bottom Left Small Average Rating ("4,5 ★") without covering the meme */}
-          <View style={styles.pinBottomLeftRating} pointerEvents="none">
-            <View style={styles.pinRatingTextWrap}>
-              <Text style={[styles.pinRatingText, styles.pinRatingStroke]}>
-                {formattedAvg}
-              </Text>
-              <Text style={styles.pinRatingText}>{formattedAvg}</Text>
-            </View>
-            <Star
-              size={11}
-              color="#000000"
-              fill={CARTOON_COLORS.yellow}
-              strokeWidth={2.4}
-            />
-          </View>
-        </CartoonCard>
-
-        {/* Clean Single-Line Caption Footer (Readable on Sunburst Background) */}
-        <View style={styles.pinFooterBlock}>
-          <Pressable onPress={() => handleOpenMemeDetail(meme)}>
-            <Text style={styles.pinTitleText} numberOfLines={1}>
-              {meme.title}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+      <MemeMasonryCard
+        key={meme.id}
+        meme={meme}
+        cardHeight={cardHeight}
+        avgRating={avgRating}
+        pendingLabel={
+          isMemePendingUpload
+            ? 'Onay Bekliyor'
+            : isMemePendingDelete
+            ? 'Silme Onayı'
+            : null
+        }
+        theme="dark"
+        onPress={() => handleOpenMemeDetail(meme)}
+      />
     );
   };
 
@@ -2486,97 +2380,6 @@ const styles = StyleSheet.create({
   masonryColumn: {
     width: '48.2%',
     flexDirection: 'column',
-  },
-  pinItemContainer: {
-    width: '100%',
-    marginBottom: 16,
-  },
-  pinCardWrapper: {
-    width: '100%',
-  },
-  pinCardInner: {
-    width: '100%',
-    backgroundColor: '#0F172A',
-  },
-  pinCardImage: {
-    width: '100%',
-  },
-  pinTopRightUploader: {
-    position: 'absolute',
-    top: 7,
-    right: 9,
-    maxWidth: '82%',
-  },
-  pinUploaderText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 10.5,
-    color: '#FFFFFF',
-    textShadowColor: '#000000',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
-  pinUploaderStroke: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    color: '#000000',
-  },
-  pinPendingBadge: {
-    position: 'absolute',
-    top: 7,
-    left: 7,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: CARTOON_COLORS.orange,
-    borderWidth: 1.5,
-    borderColor: '#000000',
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  pinPendingBadgeText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 9.5,
-    color: '#000000',
-  },
-  pinBottomLeftRating: {
-    position: 'absolute',
-    bottom: 7,
-    left: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'transparent',
-  },
-  pinRatingTextWrap: {
-    position: 'relative',
-  },
-  pinRatingText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 11.5,
-    color: '#FFFFFF',
-    textShadowColor: '#000000',
-    textShadowOffset: { width: 0, height: 1.5 },
-    textShadowRadius: 2.5,
-  },
-  pinRatingStroke: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    color: '#000000',
-  },
-  pinFooterBlock: {
-    marginTop: 6,
-    paddingHorizontal: 3,
-  },
-  pinTitleText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 12.5,
-    color: '#FFFFFF',
-    textShadowColor: '#000000',
-    textShadowOffset: { width: 0, height: 1.5 },
-    textShadowRadius: 2.5,
   },
   emptyStateWrapper: {
     width: '100%',
