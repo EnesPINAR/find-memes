@@ -42,3 +42,6 @@ yarn-error.*
 
 # local backend uploaded media
 backend/uploads/
+
+# skills
+skills/
