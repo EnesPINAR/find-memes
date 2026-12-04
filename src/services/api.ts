@@ -2,8 +2,11 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 
+// Canlı / VPS HTTPS API adresi (EAS preview/production build'lerde EXPO_PUBLIC_API_URL üzerinden enjekte edilir)
+export const PRODUCTION_API_URL = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+
 // Aktif tünel URL'i (npm run tunnel ile otomatik .env.local üzerinden enjekte edilir)
-export const TUNNEL_URL = (process.env.EXPO_PUBLIC_TUNNEL_URL || '').trim();
+export const TUNNEL_URL = (process.env.EXPO_PUBLIC_TUNNEL_URL || '').trim().replace(/\/+$/, '');
 export const LOCAL_SERVER_IP = '192.168.1.104';
 
 // Metro/Expo'dan dinamik olarak geliştirici bilgisayarının IP adresini al
@@ -49,6 +52,11 @@ export function getBaseUrlCandidates(): string[] {
   const candidates: string[] = [];
   const expoHost = getExpoHost();
   const isTunnel = isExpoTunnelActive();
+
+  // Canlı / VPS HTTPS URL tanımlıysa standalone APK/IPA'da ilk olarak buna bağlan
+  if (PRODUCTION_API_URL) {
+    candidates.push(PRODUCTION_API_URL);
+  }
 
   // Expo --tunnel modu aktifse tünel URL'ini önceliklendir:
   if (isTunnel && TUNNEL_URL) {
@@ -103,7 +111,7 @@ export function resolveMediaUrl(url?: string | null): string {
 export const API_BASE_URL =
   Platform.OS === 'web'
     ? 'http://localhost:3000'
-    : (getExpoHost() ? `http://${getExpoHost()}:3000` : `http://${LOCAL_SERVER_IP}:3000`);
+    : (PRODUCTION_API_URL || (getExpoHost() ? `http://${getExpoHost()}:3000` : `http://${LOCAL_SERVER_IP}:3000`));
 
 const TOKEN_KEY = 'memeini_auth_token';
 const REFRESH_TOKEN_KEY = 'memeini_refresh_token';

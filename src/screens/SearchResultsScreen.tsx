@@ -33,6 +33,7 @@ import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestM
 import { MemeItem } from '../types/meme';
 import { searchMemes } from '../data/mockMemes';
 import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
+import { trackMemeDetailOpenAndMaybeShowAd } from '../services/adManager';
 
 function normalizeSearchMeme(m: any): MemeItem {
   return {
@@ -420,7 +421,10 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
           uploaderHandle={uploaderHandle}
           isSaved={savedMemeIds.includes(currentBest.id)}
           isPaused={fullscreenVisible}
-          onOpenFullscreen={() => setFullscreenVisible(true)}
+          onOpenFullscreen={() => {
+            setFullscreenVisible(true);
+            trackMemeDetailOpenAndMaybeShowAd();
+          }}
           onOpenReport={handleOpenReportModal}
           onRate={(score) => {
             memesApi

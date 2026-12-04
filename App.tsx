@@ -40,6 +40,7 @@ import {
   getEffectiveAdminPermissions,
 } from './src/services/api';
 import { memeRequestsService } from './src/services/memeRequestsService';
+import { initializeAds } from './src/services/adManager';
 
 enableScreens(true);
 
@@ -74,6 +75,7 @@ export default function App() {
 
   // On Web, also inject Google Fonts CSS v2 with full latin-ext (Turkish) weights (600, 700, 800)
   useEffect(() => {
+    initializeAds();
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const linkId = 'cartoon-turkish-fonts-link';
       if (!document.getElementById(linkId)) {

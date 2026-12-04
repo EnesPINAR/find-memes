@@ -90,6 +90,7 @@ import {
   getEffectiveAdminPermissions,
 } from '../services/api';
 import { extractYouTubeVideoId } from '../components/VideoPreviewPlayer';
+import { trackMemeDetailOpenAndMaybeShowAd } from '../services/adManager';
 
 export type { ProfileBgPattern, ProfileBgTheme, PatternOption };
 export { PROFILE_BG_THEMES, PROFILE_PATTERNS };
@@ -753,6 +754,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleOpenMemeDetail = (meme: MemeItem) => {
     setSelectedMeme(meme);
     setDetailModalVisible(true);
+    trackMemeDetailOpenAndMaybeShowAd();
   };
 
   const handleRateMeme = async (memeId: string, newRating: number) => {

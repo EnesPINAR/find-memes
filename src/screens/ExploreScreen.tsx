@@ -34,6 +34,8 @@ import { ExploreReportModal } from '../components/explore/ExploreReportModal';
 import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestModal';
 import { MemeItem } from '../types/meme';
 import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
+import { ExploreFeedAdCard } from '../components/ads/ExploreFeedAdCard';
+import { trackMemeDetailOpenAndMaybeShowAd } from '../services/adManager';
 
 interface ExploreScreenProps {
   onBackToHome: () => void;
@@ -232,34 +234,51 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       .map((item) => item.meme);
   }, [selectedTags, filterQuery, memes]);
 
-  // Calculate Pinterest-style 2-column staggered Masonry columns
-  const { leftColumn, rightColumn } = useMemo(() => {
+  // Calculate Pinterest-style 2-column staggered Masonry chunks (10 memes per chunk + 1 in-feed ad)
+  const FEED_AD_INTERVAL = 10;
+  const masonryChunks = useMemo(() => {
     const colWidth = 170;
-    const left: { meme: MemeItem; cardHeight: number }[] = [];
-    const right: { meme: MemeItem; cardHeight: number }[] = [];
-    let leftTotalHeight = 0;
-    let rightTotalHeight = 0;
+    const chunks: {
+      leftColumn: { meme: MemeItem; cardHeight: number }[];
+      rightColumn: { meme: MemeItem; cardHeight: number }[];
+      showAdAfter: boolean;
+    }[] = [];
 
-    filteredMemes.forEach((meme, idx) => {
-      const ratio =
-        meme.aspectRatio ||
-        measuredRatios[meme.id] ||
-        FALLBACK_RATIOS[idx % FALLBACK_RATIOS.length];
+    for (let start = 0; start < filteredMemes.length; start += FEED_AD_INTERVAL) {
+      const slice = filteredMemes.slice(start, start + FEED_AD_INTERVAL);
+      const left: { meme: MemeItem; cardHeight: number }[] = [];
+      const right: { meme: MemeItem; cardHeight: number }[] = [];
+      let leftTotalHeight = 0;
+      let rightTotalHeight = 0;
 
-      const rawHeight = Math.round(colWidth / ratio);
-      const cardHeight = Math.max(125, Math.min(265, rawHeight));
-      const totalPinHeight = cardHeight + 28;
+      slice.forEach((meme, offsetIdx) => {
+        const idx = start + offsetIdx;
+        const ratio =
+          meme.aspectRatio ||
+          measuredRatios[meme.id] ||
+          FALLBACK_RATIOS[idx % FALLBACK_RATIOS.length];
 
-      if (leftTotalHeight <= rightTotalHeight) {
-        left.push({ meme, cardHeight });
-        leftTotalHeight += totalPinHeight;
-      } else {
-        right.push({ meme, cardHeight });
-        rightTotalHeight += totalPinHeight;
-      }
-    });
+        const rawHeight = Math.round(colWidth / ratio);
+        const cardHeight = Math.max(125, Math.min(265, rawHeight));
+        const totalPinHeight = cardHeight + 28;
 
-    return { leftColumn: left, rightColumn: right };
+        if (leftTotalHeight <= rightTotalHeight) {
+          left.push({ meme, cardHeight });
+          leftTotalHeight += totalPinHeight;
+        } else {
+          right.push({ meme, cardHeight });
+          rightTotalHeight += totalPinHeight;
+        }
+      });
+
+      chunks.push({
+        leftColumn: left,
+        rightColumn: right,
+        showAdAfter: slice.length === FEED_AD_INTERVAL,
+      });
+    }
+
+    return chunks;
   }, [filteredMemes, measuredRatios]);
 
   const handleRateMeme = async (memeId: string, newRating: number) => {
@@ -315,6 +334,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const handleOpenMemeDetail = (meme: MemeItem) => {
     setActiveMeme(meme);
     setDetailModalVisible(true);
+    trackMemeDetailOpenAndMaybeShowAd();
   };
 
   const handleRandomMeme = () => {
@@ -716,33 +736,41 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             />
           </CartoonCard>
         ) : (
-          <View style={styles.masonryContainer}>
-            {/* Left Masonry Column */}
-            <View style={styles.masonryColumn}>
-              {leftColumn.map((item) => (
-                <ExploreMasonryPin
-                  key={item.meme.id}
-                  meme={item.meme}
-                  cardHeight={item.cardHeight}
-                  avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
-                  onPress={handleOpenMemeDetail}
-                />
-              ))}
-            </View>
+          <>
+            {masonryChunks.map((chunk, chunkIdx) => (
+              <React.Fragment key={`explore-chunk-${chunkIdx}`}>
+                <View style={styles.masonryContainer}>
+                  {/* Left Masonry Column */}
+                  <View style={styles.masonryColumn}>
+                    {chunk.leftColumn.map((item) => (
+                      <ExploreMasonryPin
+                        key={item.meme.id}
+                        meme={item.meme}
+                        cardHeight={item.cardHeight}
+                        avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
+                        onPress={handleOpenMemeDetail}
+                      />
+                    ))}
+                  </View>
 
-            {/* Right Masonry Column */}
-            <View style={styles.masonryColumn}>
-              {rightColumn.map((item) => (
-                <ExploreMasonryPin
-                  key={item.meme.id}
-                  meme={item.meme}
-                  cardHeight={item.cardHeight}
-                  avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
-                  onPress={handleOpenMemeDetail}
-                />
-              ))}
-            </View>
-          </View>
+                  {/* Right Masonry Column */}
+                  <View style={styles.masonryColumn}>
+                    {chunk.rightColumn.map((item) => (
+                      <ExploreMasonryPin
+                        key={item.meme.id}
+                        meme={item.meme}
+                        cardHeight={item.cardHeight}
+                        avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
+                        onPress={handleOpenMemeDetail}
+                      />
+                    ))}
+                  </View>
+                </View>
+
+                {chunk.showAdAfter && <ExploreFeedAdCard />}
+              </React.Fragment>
+            ))}
+          </>
         )}
       </ScrollView>
 
