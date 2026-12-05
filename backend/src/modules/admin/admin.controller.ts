@@ -18,6 +18,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminPermissionsDto } from './dto/update-admin-permissions.dto';
 import {
@@ -26,6 +27,7 @@ import {
   RejectDeleteRequestDto,
   UpdateReportStatusDto,
   AdminUpdateMemeDto,
+  AdminDeleteMemeDto,
 } from './dto/admin-actions.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -181,14 +183,27 @@ export class AdminController {
   // ==================== EDIT MEME ====================
 
   @Patch('memes/:id')
-  @RequireAdminPermission('manageUploads', 'manageReports')
+  @RequireAdminPermission('manageUploads', 'manageTags', 'manageReports')
   @ApiOperation({ summary: 'Admin meme başlık ve etiketlerini düzenle' })
   @ApiResponse({ status: 200, description: 'Meme güncellendi' })
   async updateMeme(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AdminUpdateMemeDto,
+    @CurrentUser('id') adminUserId: string,
   ) {
-    return this.adminService.updateMeme(id, dto);
+    return this.adminService.updateMeme(id, dto, adminUserId);
+  }
+
+  @Post('memes/:id/delete')
+  @RequireAdminPermission('manageDeletes')
+  @ApiOperation({ summary: 'Admin/CEO memeyi zorunlu silme sebebiyle doğrudan yayından kaldırır' })
+  @ApiResponse({ status: 200, description: 'Meme silindi ve yönetici geçmişine kaydedildi' })
+  async deleteMemeDirectly(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminDeleteMemeDto,
+    @CurrentUser('id') adminUserId: string,
+  ) {
+    return this.adminService.deleteMemeDirectly(id, dto, adminUserId);
   }
 
   // ==================== CEO: ADMIN ACCOUNT MANAGEMENT ====================

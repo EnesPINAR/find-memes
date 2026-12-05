@@ -1,11 +1,19 @@
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
-import { Maximize2, Play } from 'lucide-react-native';
-import { CARTOON_COLORS } from '../cartoon/CartoonUI';
+import { Layers, Maximize2, Play } from 'lucide-react-native';
+import { CARTOON_COLORS, CARTOON_FONTS } from '../cartoon/CartoonUI';
 import { resolveMediaUrl } from '../../services/api';
 import { extractYouTubeVideoId } from '../VideoPreviewPlayer';
+import { MemeMediaSlide } from '../../types/meme';
 import { adminCardStyles } from './adminCardStyles';
+
+export interface AdminFullscreenMediaPayload {
+  url: string;
+  title: string;
+  isVideo?: boolean;
+  mediaItems?: MemeMediaSlide[];
+}
 
 export const isVideoMedia = (url?: string, mediaType?: string): boolean => {
   if (mediaType && mediaType.toLowerCase() === 'video') return true;
@@ -18,7 +26,8 @@ interface AdminMediaThumbnailProps {
   title: string;
   mediaType?: string;
   thumbnailUrl?: string | null;
-  onOpenFullscreen: (media: { url: string; title: string; isVideo: boolean }) => void;
+  mediaItems?: MemeMediaSlide[];
+  onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
 }
 
 export const AdminMediaThumbnail: React.FC<AdminMediaThumbnailProps> = ({
@@ -26,6 +35,7 @@ export const AdminMediaThumbnail: React.FC<AdminMediaThumbnailProps> = ({
   title,
   mediaType,
   thumbnailUrl,
+  mediaItems,
   onOpenFullscreen,
 }) => {
   const resolved = resolveMediaUrl(url);
@@ -33,6 +43,7 @@ export const AdminMediaThumbnail: React.FC<AdminMediaThumbnailProps> = ({
   const isVideo = isVideoMedia(resolved, mediaType);
   const ytId = isVideo ? extractYouTubeVideoId(resolved) : null;
   const posterUri = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : resolvedThumb;
+  const isCarousel = Array.isArray(mediaItems) && mediaItems.length > 1;
 
   return (
     <Pressable
@@ -42,6 +53,7 @@ export const AdminMediaThumbnail: React.FC<AdminMediaThumbnailProps> = ({
           url,
           title,
           isVideo: isVideoMedia(url, mediaType),
+          mediaItems,
         })
       }
     >
@@ -87,6 +99,38 @@ export const AdminMediaThumbnail: React.FC<AdminMediaThumbnailProps> = ({
           transition={150}
         />
       )}
+
+      {isCarousel ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 5,
+            right: 5,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 3,
+            backgroundColor: 'rgba(15, 23, 42, 0.82)',
+            borderWidth: 1.5,
+            borderColor: '#FFFFFF',
+            borderRadius: 9,
+            paddingHorizontal: 5,
+            paddingVertical: 1.5,
+          }}
+        >
+          <Layers size={10} color="#FFFFFF" strokeWidth={2.6} />
+          <Text
+            style={{
+              ...CARTOON_FONTS.extraBold,
+              fontSize: 9.5,
+              color: '#FFFFFF',
+            }}
+          >
+            {mediaItems.length}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={adminCardStyles.zoomHintIcon}>
         <Maximize2 size={12} color="#FFFFFF" strokeWidth={2.8} />
       </View>

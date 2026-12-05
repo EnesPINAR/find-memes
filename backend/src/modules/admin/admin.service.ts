@@ -59,6 +59,9 @@ export class AdminService {
       imageUrl: m.mediaUrl,
       thumbnailUrl: m.thumbnailUrl || null,
       mediaType: m.mediaType,
+      ...(Array.isArray((m as any).mediaItems) && (m as any).mediaItems.length > 1
+        ? { mediaItems: (m as any).mediaItems }
+        : {}),
       aspectRatio: m.aspectRatio,
       submittedAt: m.createdAt.toISOString(),
       source: 'direct_upload',
@@ -550,9 +553,13 @@ export class AdminService {
     };
   }
 
-  // ==================== EDIT MEME (ADMIN) ====================
+  // ==================== EDIT & DELETE MEME (ADMIN) ====================
 
-  async updateMeme(memeId: string, dto: { title?: string; tags?: string[] }) {
+  async updateMeme(
+    memeId: string,
+    dto: { title?: string; tags?: string[] },
+    adminUserId?: string,
+  ) {
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
       include: { tags: { include: { tag: true } } },
@@ -562,10 +569,17 @@ export class AdminService {
       throw new NotFoundException('Meme bulunamadı');
     }
 
-    if (dto.title && dto.title.trim()) {
+    const existingTagSet = new Set(
+      meme.tags.map((t) => t.tag.name.trim().toLowerCase()),
+    );
+    const nextTitle = dto.title?.trim() || '';
+    const titleChanged = Boolean(nextTitle && nextTitle !== meme.title);
+    const newlyAddedTags: string[] = [];
+
+    if (titleChanged) {
       await this.prisma.meme.update({
         where: { id: memeId },
-        data: { title: dto.title.trim() },
+        data: { title: nextTitle },
       });
     }
 
@@ -574,9 +588,18 @@ export class AdminService {
         where: { memeId },
       });
 
-      for (const tagName of dto.tags) {
-        const clean = tagName.trim().replace(/^#+/, '').toLowerCase();
-        if (!clean) continue;
+      const uniqueCleanTags = Array.from(
+        new Set(
+          dto.tags
+            .map((t) => t.trim().replace(/^#+/, '').toLowerCase())
+            .filter(Boolean),
+        ),
+      );
+
+      for (const clean of uniqueCleanTags) {
+        if (!existingTagSet.has(clean)) {
+          newlyAddedTags.push(clean);
+        }
         const tag = await this.prisma.tag.upsert({
           where: { name: clean },
           create: { name: clean },
@@ -591,6 +614,32 @@ export class AdminService {
       }
     }
 
+    if (adminUserId) {
+      if (newlyAddedTags.length > 0) {
+        await Promise.all(
+          newlyAddedTags.map((tagName) =>
+            this.prisma.suggestedTag.create({
+              data: {
+                memeId,
+                userId: adminUserId,
+                tagName,
+                status: RequestStatus.APPROVED,
+              },
+            }),
+          ),
+        );
+      } else if (titleChanged) {
+        await this.prisma.suggestedTag.create({
+          data: {
+            memeId,
+            userId: adminUserId,
+            tagName: `✏️ Başlık: ${nextTitle.slice(0, 36)}`,
+            status: RequestStatus.APPROVED,
+          },
+        });
+      }
+    }
+
     return this.prisma.meme.findUnique({
       where: { id: memeId },
       include: {
@@ -600,6 +649,71 @@ export class AdminService {
         },
       },
     });
+  }
+
+  async deleteMemeDirectly(
+    memeId: string,
+    dto: { reason: string; note?: string },
+    adminUserId: string,
+  ) {
+    const cleanReason = (dto?.reason || '').trim();
+    if (!cleanReason) {
+      throw new BadRequestException('Silme sebebi seçilmesi zorunludur');
+    }
+
+    const meme = await this.prisma.meme.findUnique({
+      where: { id: memeId },
+      select: { id: true, title: true, uploaderId: true, status: true },
+    });
+
+    if (!meme || meme.status === MemeStatus.DELETED) {
+      throw new NotFoundException('Meme bulunamadı veya zaten silinmiş');
+    }
+
+    const cleanNote =
+      dto?.note?.trim() || 'Yönetici tarafından doğrudan silindi';
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.meme.update({
+        where: { id: memeId },
+        data: { status: MemeStatus.DELETED },
+      });
+
+      await tx.memeDeleteRequest.create({
+        data: {
+          memeId,
+          userId: adminUserId,
+          reason: cleanReason,
+          note: cleanNote,
+          status: RequestStatus.APPROVED,
+        },
+      });
+
+      await tx.memeDeleteRequest.updateMany({
+        where: { memeId, status: RequestStatus.PENDING },
+        data: { status: RequestStatus.APPROVED },
+      });
+
+      await tx.report.updateMany({
+        where: { memeId, status: ReportStatus.PENDING },
+        data: { status: ReportStatus.RESOLVED },
+      });
+
+      if (meme.uploaderId && meme.uploaderId !== adminUserId) {
+        await tx.notification.create({
+          data: {
+            userId: meme.uploaderId,
+            type: 'meme_removed',
+            title: 'Meme Yayından Kaldırıldı',
+            message: `"${meme.title}" başlıklı meme yönetici tarafından kaldırıldı. Sebep: ${cleanReason}`,
+          },
+        });
+      }
+    });
+
+    return {
+      message: 'Meme yayından kaldırıldı ve yönetici geçmişine kaydedildi.',
+    };
   }
 
   // ==================== ADMIN STATS ====================

@@ -1,5 +1,5 @@
-import { Platform } from 'react-native';
-import Constants from 'expo-constants';
+import { Platform, TurboModuleRegistry } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 
 let cachedAdsModule: any | null | undefined = undefined;
 let adsInitialized = false;
@@ -7,10 +7,32 @@ let interstitialInstance: any = null;
 let isInterstitialLoaded = false;
 let isInterstitialLoading = false;
 let memeDetailOpenCount = 0;
+let adsDisabledForCurrentUser = false;
+
+export function setAdsDisabledForUser(disabled: boolean): void {
+  adsDisabledForCurrentUser = disabled;
+}
+
+function isRunningInExpoGo(): boolean {
+  return (
+    Constants.appOwnership === 'expo' ||
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+  );
+}
+
+function hasNativeAdsTurboModule(): boolean {
+  try {
+    return Boolean(TurboModuleRegistry?.get?.('RNGoogleMobileAdsModule'));
+  } catch {
+    return false;
+  }
+}
 
 export function isAdsAvailable(): boolean {
+  if (adsDisabledForCurrentUser) return false;
   if (Platform.OS === 'web') return false;
-  if (Constants.appOwnership === 'expo') return false;
+  if (isRunningInExpoGo()) return false;
+  if (!hasNativeAdsTurboModule()) return false;
   return getAdsModule() !== null;
 }
 
@@ -18,7 +40,7 @@ export function getAdsModule(): any | null {
   if (cachedAdsModule !== undefined) {
     return cachedAdsModule;
   }
-  if (Platform.OS === 'web' || Constants.appOwnership === 'expo') {
+  if (Platform.OS === 'web' || isRunningInExpoGo() || !hasNativeAdsTurboModule()) {
     cachedAdsModule = null;
     return null;
   }

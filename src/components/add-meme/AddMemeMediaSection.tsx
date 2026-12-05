@@ -5,6 +5,7 @@ import {
   TextInput,
   Pressable,
   Image,
+  ScrollView,
   Platform,
   StyleSheet,
 } from 'react-native';
@@ -18,6 +19,8 @@ import {
   X,
   Link2,
   Smartphone,
+  Plus,
+  Layers,
 } from 'lucide-react-native';
 import {
   CartoonCard,
@@ -43,8 +46,10 @@ interface AddMemeMediaSectionProps {
   mediaMode: MediaSourceMode;
   onSelectMode: (mode: MediaSourceMode) => void;
   selectedMedia: SelectedMedia | null;
+  selectedMediaList?: SelectedMedia[];
   onClearSelectedMedia: () => void;
-  onPickFromLibrary: (filterType?: 'images' | 'videos') => void;
+  onRemoveMediaAt?: (index: number) => void;
+  onPickFromLibrary: (filterType?: 'images' | 'videos', append?: boolean) => void;
   onCaptureCamera: () => void;
   mediaUrl: string;
   onChangeMediaUrl: (val: string) => void;
@@ -66,7 +71,9 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
   mediaMode,
   onSelectMode,
   selectedMedia,
+  selectedMediaList = [],
   onClearSelectedMedia,
+  onRemoveMediaAt,
   onPickFromLibrary,
   onCaptureCamera,
   mediaUrl,
@@ -76,6 +83,15 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
   onSelectUrlMediaType,
   isVideoPaused = false,
 }) => {
+  const mediaItemsList =
+    selectedMediaList.length > 0
+      ? selectedMediaList
+      : selectedMedia
+      ? [selectedMedia]
+      : [];
+  const primaryMedia = mediaItemsList[0] || null;
+  const isCarousel = mediaItemsList.length > 1;
+
   return (
     <View style={styles.sectionBlock}>
       <Text style={styles.fieldLabel}>
@@ -116,22 +132,22 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
       </View>
 
       {mediaMode === 'device' ? (
-        selectedMedia ? (
+        primaryMedia ? (
           <CartoonCard
             borderRadius={22}
             shadowOffset={5}
             contentStyle={styles.mediaPreviewCard}
           >
-            {selectedMedia.mediaType === 'video' ? (
+            {primaryMedia.mediaType === 'video' ? (
               <VideoPreviewPlayer
-                uri={selectedMedia.uri}
+                uri={primaryMedia.uri}
                 height={220}
                 paused={isVideoPaused}
               />
             ) : (
               <View style={styles.previewImageContainer}>
                 <Image
-                  source={{ uri: selectedMedia.uri }}
+                  source={{ uri: primaryMedia.uri }}
                   style={styles.previewImage}
                   resizeMode="cover"
                 />
@@ -143,34 +159,87 @@ export const AddMemeMediaSection: React.FC<AddMemeMediaSectionProps> = ({
               style={[
                 styles.mediaTypeSticker,
                 {
-                  backgroundColor:
-                    selectedMedia.mediaType === 'video'
-                      ? CARTOON_COLORS.cyan
-                      : CARTOON_COLORS.yellow,
+                  backgroundColor: isCarousel
+                    ? CARTOON_COLORS.green
+                    : primaryMedia.mediaType === 'video'
+                    ? CARTOON_COLORS.cyan
+                    : CARTOON_COLORS.yellow,
                 },
               ]}
             >
-              {selectedMedia.mediaType === 'video' ? (
+              {isCarousel ? (
+                <Layers size={14} color="#000000" strokeWidth={2.5} />
+              ) : primaryMedia.mediaType === 'video' ? (
                 <Film size={14} color="#000000" strokeWidth={2.5} />
               ) : (
                 <ImageIcon size={14} color="#000000" strokeWidth={2.5} />
               )}
               <Text style={styles.mediaTypeStickerText}>
-                {selectedMedia.mediaType === 'video'
-                  ? `VİDEO ${formatDuration(selectedMedia.duration)}`.trim()
+                {isCarousel
+                  ? `KAYDIRMALI (${mediaItemsList.length})`
+                  : primaryMedia.mediaType === 'video'
+                  ? `VİDEO ${formatDuration(primaryMedia.duration)}`.trim()
                   : 'FOTOĞRAF'}
               </Text>
             </View>
 
+            {/* Carousel Slide Strip (for 1+ media, lets user add up to 10 or remove individual items) */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.slideStripScroll}
+              contentContainerStyle={styles.slideStripContent}
+            >
+              {mediaItemsList.map((item, idx) => (
+                <View key={`${item.uri}-${idx}`} style={styles.slideThumbWrap}>
+                  {item.mediaType === 'video' ? (
+                    <View style={[styles.slideThumbImg, styles.slideVideoThumb]}>
+                      <Film size={18} color="#FFFFFF" strokeWidth={2.4} />
+                    </View>
+                  ) : (
+                    <Image
+                      source={{ uri: item.uri }}
+                      style={styles.slideThumbImg}
+                      resizeMode="cover"
+                    />
+                  )}
+                  <View style={styles.slideIndexBadge}>
+                    <Text style={styles.slideIndexText}>{idx + 1}</Text>
+                  </View>
+                  {onRemoveMediaAt && (
+                    <Pressable
+                      onPress={() => onRemoveMediaAt(idx)}
+                      style={styles.slideRemoveBtn}
+                      hitSlop={4}
+                    >
+                      <X size={11} color="#FFFFFF" strokeWidth={3} />
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+
+              {mediaItemsList.length < 10 && (
+                <Pressable
+                  onPress={() => onPickFromLibrary(undefined, true)}
+                  style={styles.addSlideTile}
+                >
+                  <Plus size={18} color="#000000" strokeWidth={3} />
+                  <Text style={styles.addSlideText}>Ekle</Text>
+                </Pressable>
+              )}
+            </ScrollView>
+
             {/* Bottom Action Strip inside Preview Card */}
             <View style={styles.previewFooterBar}>
               <Text style={styles.fileNameText} numberOfLines={1}>
-                {selectedMedia.fileName || 'Medya seçildi'}
+                {isCarousel
+                  ? `${mediaItemsList.length} medya seçildi`
+                  : primaryMedia.fileName || 'Medya seçildi'}
               </Text>
 
               <View style={styles.previewActionBtns}>
                 <Pressable
-                  onPress={() => onPickFromLibrary()}
+                  onPress={() => onPickFromLibrary(undefined, false)}
                   style={[
                     styles.miniActionBtn,
                     { backgroundColor: CARTOON_COLORS.pastelYellow },
@@ -487,9 +556,87 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     backgroundColor: '#FFFFFF',
-    borderTopWidth: 3,
-    borderTopColor: '#000000',
+    borderTopWidth: 2,
+    borderTopColor: '#E2E8F0',
     gap: 8,
+  },
+  slideStripScroll: {
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 2.5,
+    borderTopColor: '#000000',
+    flexGrow: 0,
+  },
+  slideStripContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  slideThumbWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#000000',
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: '#0F172A',
+  },
+  slideThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  slideVideoThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1E293B',
+  },
+  slideIndexBadge: {
+    position: 'absolute',
+    bottom: 2,
+    left: 2,
+    backgroundColor: CARTOON_COLORS.yellow,
+    borderWidth: 1.2,
+    borderColor: '#000000',
+    borderRadius: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 0.5,
+  },
+  slideIndexText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 9,
+    color: '#000000',
+  },
+  slideRemoveBtn: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    borderWidth: 1.2,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addSlideTile: {
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: '#000000',
+    backgroundColor: CARTOON_COLORS.pastelYellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  addSlideText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 10,
+    color: '#000000',
   },
   fileNameText: {
     flex: 1,

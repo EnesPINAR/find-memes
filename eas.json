@@ -13,6 +13,9 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.aypsikoloji.tr"
+      },
       "android": {
         "buildType": "apk"
       },
@@ -21,7 +24,10 @@
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.aypsikoloji.tr"
+      }
     }
   },
   "submit": {

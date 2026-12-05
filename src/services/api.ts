@@ -202,6 +202,9 @@ async function tryRefreshAccessToken(preferredBaseUrl?: string): Promise<string 
         : getBaseUrlCandidates();
 
       for (const baseUrl of baseUrls) {
+        const timeoutMs = baseUrl.startsWith('https://') ? 8000 : 4000;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const res = await fetch(`${baseUrl}/api/auth/refresh`, {
             method: 'POST',
@@ -210,7 +213,14 @@ async function tryRefreshAccessToken(preferredBaseUrl?: string): Promise<string 
               'bypass-tunnel-reminder': 'true',
             },
             body: JSON.stringify({ refreshToken }),
+            signal: controller.signal,
           });
+          clearTimeout(timeoutId);
+
+          if (res.status === 401) {
+            // Refresh token explicitly rejected by the live server
+            break;
+          }
           if (!res.ok) continue;
 
           const json = await res.json();
@@ -221,6 +231,7 @@ async function tryRefreshAccessToken(preferredBaseUrl?: string): Promise<string 
             return payload.accessToken as string;
           }
         } catch {
+          clearTimeout(timeoutId);
           // Try next baseUrl
         }
       }
@@ -311,7 +322,18 @@ async function request<T>(
     throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). Aynı Wi-Fi'da olduğunuzdan ve backend'in açık olduğundan emin olun.`);
   }
 
-  if (response.status === 401 && !isRetry && !endpointPath.startsWith('/api/auth/')) {
+  const isAuthPublicEndpoint = [
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/refresh',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
+  ].includes(endpointPath);
+  if (response.status === 401 && !isRetry && !isAuthPublicEndpoint) {
+    const latestToken = await getStoredToken();
+    if (latestToken && latestToken !== token) {
+      return request<T>(endpoint, options, true);
+    }
     const refreshedToken = await tryRefreshAccessToken(activeWorkingBaseUrl || candidates[0]);
     if (refreshedToken) {
       return request<T>(endpoint, options, true);
@@ -365,7 +387,7 @@ function sendXhrFormData(url: string, formData: FormData, token: string | null):
   });
 }
 
-async function uploadFormData<T>(endpoint: string, formData: FormData): Promise<T> {
+async function uploadFormData<T>(endpoint: string, formData: FormData, isRetry = false): Promise<T> {
   const token = await getStoredToken();
   const endpointPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
 
@@ -399,6 +421,17 @@ async function uploadFormData<T>(endpoint: string, formData: FormData): Promise<
   if (!result) {
     const detail = lastErrorMsg ? ` - ${lastErrorMsg}` : '';
     throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). Aynı Wi-Fi'da olduğunuzdan ve backend'in açık olduğundan emin olun.`);
+  }
+
+  if (result.status === 401 && !isRetry) {
+    const latestToken = await getStoredToken();
+    if (latestToken && latestToken !== token) {
+      return uploadFormData<T>(endpoint, formData, true);
+    }
+    const refreshedToken = await tryRefreshAccessToken(activeWorkingBaseUrl || candidates[0]);
+    if (refreshedToken) {
+      return uploadFormData<T>(endpoint, formData, true);
+    }
   }
 
   let json: any = null;
@@ -461,6 +494,8 @@ export interface UserProfile {
   bio?: string;
   avatarEmoji?: string;
   avatarBg?: string;
+  profileBgPattern?: string;
+  profileBgThemeId?: string;
   role?: 'USER' | 'ADMIN' | 'CEO' | string;
   adminPermissions?: AdminPermissions | null;
   notificationsEnabled?: boolean;
@@ -568,6 +603,28 @@ export const authApi = {
   async getMe(): Promise<UserProfile> {
     return request<UserProfile>('/api/users/me');
   },
+
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    return request<{ message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+  },
+
+  async resetPassword(
+    email: string,
+    code: string,
+    newPassword: string
+  ): Promise<{ message: string }> {
+    return request<{ message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: email.trim().toLowerCase(),
+        code: code.trim(),
+        newPassword,
+      }),
+    });
+  },
 };
 
 // ==================== MEMES & USER COLLECTIONS ====================
@@ -589,6 +646,12 @@ export const memesApi = {
 
   async getRandom() {
     return request<any>('/api/memes/random');
+  },
+
+  async getPopularTags(limit: number = 15): Promise<{ name: string; count: number }[]> {
+    return request<{ name: string; count: number }[]>(
+      `/api/memes/popular-tags?limit=${limit}`
+    );
   },
 
   async search(query: string) {
@@ -666,6 +729,27 @@ export const reportsApi = {
 
 // ==================== USERS API ====================
 
+export interface PublicUserProfileResponse {
+  id: string;
+  username: string;
+  fullName: string;
+  bio?: string;
+  avatarEmoji?: string;
+  avatarBg?: string;
+  profileBgPattern?: string;
+  profileBgThemeId?: string;
+  role?: string;
+  createdAt?: string;
+  stats?: {
+    uploadedCount: number;
+    starredCount?: number;
+    savedCount?: number;
+  };
+  memes?: any[];
+  starredMemes?: any[];
+  savedMemes?: any[];
+}
+
 export const usersApi = {
   async getProfile(): Promise<UserProfile> {
     return request<UserProfile>('/api/users/me');
@@ -677,6 +761,8 @@ export const usersApi = {
     bio?: string;
     avatarEmoji?: string;
     avatarBg?: string;
+    profileBgPattern?: string;
+    profileBgThemeId?: string;
     notificationsEnabled?: boolean;
   }): Promise<UserProfile> {
     return request<UserProfile>('/api/users/me/profile', {
@@ -746,6 +832,11 @@ export const usersApi = {
   async clearNotifications(): Promise<{ success: boolean }> {
     return request('/api/users/me/notifications', { method: 'DELETE' });
   },
+
+  async getPublicProfile(username: string): Promise<PublicUserProfileResponse> {
+    const clean = username.replace(/^@+/, '').trim().toLowerCase();
+    return request<PublicUserProfileResponse>(`/api/users/public/${encodeURIComponent(clean)}`);
+  },
 };
 
 // ==================== ADMIN API ====================
@@ -769,6 +860,7 @@ export interface AdminPendingMeme {
   imageUrl: string;
   thumbnailUrl?: string | null;
   mediaType?: 'IMAGE' | 'VIDEO' | 'image' | 'video';
+  mediaItems?: { url: string; thumbnailUrl?: string | null; mediaType: 'image' | 'video' }[];
   aspectRatio?: number;
   submittedAt: string;
   source?: 'direct_upload' | 'community_detective';
@@ -958,6 +1050,17 @@ export const adminApi = {
     return request<{ id: string; title: string }>(`/api/admin/memes/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  },
+
+  async deleteMeme(
+    id: string,
+    reason: string,
+    note?: string,
+  ): Promise<{ message: string }> {
+    return request<{ message: string }>(`/api/admin/memes/${id}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, ...(note ? { note } : {}) }),
     });
   },
 

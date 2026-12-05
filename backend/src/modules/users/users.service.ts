@@ -33,6 +33,8 @@ export class UsersService {
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
+        profileBgPattern: true,
+        profileBgThemeId: true,
         role: true,
         adminPermissions: true,
         notificationsEnabled: true,
@@ -89,6 +91,12 @@ export class UsersService {
         ...(dto.bio !== undefined ? { bio: dto.bio.trim() } : {}),
         ...(dto.avatarEmoji !== undefined ? { avatarEmoji: dto.avatarEmoji } : {}),
         ...(dto.avatarBg !== undefined ? { avatarBg: dto.avatarBg } : {}),
+        ...(dto.profileBgPattern !== undefined
+          ? { profileBgPattern: dto.profileBgPattern }
+          : {}),
+        ...(dto.profileBgThemeId !== undefined
+          ? { profileBgThemeId: dto.profileBgThemeId }
+          : {}),
         ...(dto.notificationsEnabled !== undefined
           ? { notificationsEnabled: dto.notificationsEnabled }
           : {}),
@@ -101,6 +109,8 @@ export class UsersService {
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
+        profileBgPattern: true,
+        profileBgThemeId: true,
         role: true,
         adminPermissions: true,
         notificationsEnabled: true,
@@ -245,9 +255,13 @@ export class UsersService {
   }
 
   async getPublicProfile(username: string) {
-    const cleanUsername = username.toLowerCase().trim();
-    const user = await this.prisma.user.findUnique({
-      where: { username: cleanUsername },
+    const cleanUsername = username.replace(/^@+/, '').trim().toLowerCase();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        username: cleanUsername,
+        isActive: true,
+        deletedAt: null,
+      },
       select: {
         id: true,
         username: true,
@@ -255,25 +269,92 @@ export class UsersService {
         bio: true,
         avatarEmoji: true,
         avatarBg: true,
-        isActive: true,
+        profileBgPattern: true,
+        profileBgThemeId: true,
+        role: true,
         createdAt: true,
         _count: {
           select: {
             memes: { where: { status: MemeStatus.ACTIVE } },
+            ratings: { where: { isActive: true, meme: { status: MemeStatus.ACTIVE } } },
+            savedMemes: { where: { meme: { status: MemeStatus.ACTIVE } } },
           },
         },
       },
     });
 
-    if (!user || !user.isActive) {
+    if (!user) {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
+
+    const memeInclude = {
+      tags: { include: { tag: true } },
+      uploader: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          avatarEmoji: true,
+          avatarBg: true,
+        },
+      },
+    };
+
+    const [uploadedMemes, starredRatings, savedEntries] = await Promise.all([
+      this.prisma.meme.findMany({
+        where: {
+          uploaderId: user.id,
+          status: MemeStatus.ACTIVE,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+        include: memeInclude,
+      }),
+      this.prisma.rating.findMany({
+        where: {
+          userId: user.id,
+          isActive: true,
+          meme: { status: MemeStatus.ACTIVE },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: 60,
+        include: {
+          meme: { include: memeInclude },
+        },
+      }),
+      this.prisma.savedMeme.findMany({
+        where: {
+          userId: user.id,
+          meme: { status: MemeStatus.ACTIVE },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+        include: {
+          meme: { include: memeInclude },
+        },
+      }),
+    ]);
+
+    const starredMemes = starredRatings.map((r) => ({
+      ...this.memesService.formatMeme(r.meme),
+      userScore: r.score,
+    }));
+
+    const savedMemes = savedEntries.map((s) => ({
+      ...this.memesService.formatMeme(s.meme),
+      savedAt: s.createdAt,
+    }));
 
     return {
       ...user,
       stats: {
         uploadedCount: user._count.memes,
+        starredCount: user._count.ratings,
+        savedCount: user._count.savedMemes,
       },
+      memes: uploadedMemes.map((m) => this.memesService.formatMeme(m)),
+      starredMemes,
+      savedMemes,
     };
   }
 

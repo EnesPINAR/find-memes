@@ -5,8 +5,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
+  Platform,
 } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
 import {
   UserCircle,
   Share2,
@@ -14,10 +15,11 @@ import {
   Flag,
   Plus,
   Bookmark,
+  Pencil,
+  Trash2,
 } from 'lucide-react-native';
 import { StarRating } from '../StarRating';
-import { VideoPreviewPlayer } from '../VideoPreviewPlayer';
-import { isVideoMeme } from '../explore/exploreModalStyles';
+import { MemeMediaCarousel } from '../cartoon/MemeMediaCarousel';
 import {
   CartoonCard,
   CartoonButton,
@@ -48,6 +50,12 @@ interface SearchBestMatchCardProps {
   onShare: () => void;
   onSelectTag: (tag: string) => void;
   onOpenTagSuggest: () => void;
+  onPressUploader?: (username: string) => void;
+  initialSlideIndex?: number;
+  onSlideChange?: (index: number) => void;
+  isAdmin?: boolean;
+  onAdminEdit?: () => void;
+  onAdminDelete?: () => void;
 }
 
 export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
@@ -62,8 +70,16 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
   onShare,
   onSelectTag,
   onOpenTagSuggest,
+  onPressUploader,
+  initialSlideIndex = 0,
+  onSlideChange,
+  isAdmin = false,
+  onAdminEdit,
+  onAdminDelete,
 }) => {
-  const isVideo = isVideoMeme(meme);
+  const { width: windowWidth } = useWindowDimensions();
+  const effectiveWidth = Platform.OS === 'web' && windowWidth > 500 ? 393 : windowWidth;
+  const cardWidth = Math.min(360, effectiveWidth - 36);
 
   return (
     <>
@@ -79,38 +95,60 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
         <View style={styles.memeTitleAndReportRow}>
           <Text style={styles.compactMemeTitle}>{meme.title}</Text>
 
-          <CartoonButton
-            onPress={onOpenReport}
-            bgColor="#EF4444"
-            icon={<Flag size={16} color="#FFFFFF" strokeWidth={2.6} />}
-            borderRadius={14}
-            shadowSize={2.5}
-            style={styles.reportIconBtn}
-            faceStyle={styles.reportIconFace}
-          />
+          {isAdmin && onAdminEdit ? (
+            <CartoonButton
+              onPress={onAdminEdit}
+              bgColor={CARTOON_COLORS.yellow}
+              icon={<Pencil size={15} color="#000000" strokeWidth={2.6} />}
+              borderRadius={14}
+              shadowSize={2.5}
+              style={styles.reportIconBtn}
+              faceStyle={styles.reportIconFace}
+            />
+          ) : null}
+
+          {isAdmin && onAdminDelete ? (
+            <CartoonButton
+              onPress={onAdminDelete}
+              bgColor="#EF4444"
+              icon={<Trash2 size={15} color="#FFFFFF" strokeWidth={2.6} />}
+              borderRadius={14}
+              shadowSize={2.5}
+              style={styles.reportIconBtn}
+              faceStyle={styles.reportIconFace}
+            />
+          ) : (
+            <CartoonButton
+              onPress={onOpenReport}
+              bgColor="#EF4444"
+              icon={<Flag size={16} color="#FFFFFF" strokeWidth={2.6} />}
+              borderRadius={14}
+              shadowSize={2.5}
+              style={styles.reportIconBtn}
+              faceStyle={styles.reportIconFace}
+            />
+          )}
         </View>
       </View>
 
       {/* Main Card: Tapping opens Full-Screen Popup */}
       <CartoonCard
-        onPress={isVideo ? undefined : onOpenFullscreen}
         borderRadius={24}
         shadowOffset={6}
         showGloss={false}
         style={styles.mainCardWrapper}
         contentStyle={styles.mainMemeCard}
       >
-        {isVideo && meme.imageUrl ? (
-          <VideoPreviewPlayer uri={meme.imageUrl} height={225} paused={isPaused} />
-        ) : meme.imageUrl ? (
-          <ExpoImage
-            source={{ uri: meme.imageUrl }}
-            style={styles.mainMemeImage}
-            contentFit="cover"
-            cachePolicy="memory-disk"
-            transition={150}
-          />
-        ) : null}
+        <MemeMediaCarousel
+          meme={meme}
+          width={cardWidth}
+          height={225}
+          paused={isPaused}
+          contentFit="cover"
+          initialIndex={initialSlideIndex}
+          onIndexChange={onSlideChange}
+          onPressImage={onOpenFullscreen}
+        />
 
         {/* Top Right Uploader Username */}
         <View style={styles.topRightUploaderOverlay} pointerEvents="none">
@@ -121,7 +159,12 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
             <UserCircle size={17} color="#FFFFFF" strokeWidth={2.2} />
           </View>
 
-          <View style={styles.outlinedUsernameWrap}>
+          <Pressable
+            disabled={!onPressUploader || !meme.uploaderNickname}
+            onPress={() => onPressUploader?.(meme.uploaderNickname)}
+            hitSlop={6}
+            style={styles.outlinedUsernameWrap}
+          >
             {USERNAME_STROKE_OFFSETS.map((offset, idx) => (
               <Text
                 key={`u-stroke-${idx}`}
@@ -144,11 +187,14 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
             <Text
               numberOfLines={1}
               ellipsizeMode="tail"
-              style={styles.overlayUsernameText}
+              style={[
+                styles.overlayUsernameText,
+                onPressUploader && meme.uploaderNickname ? { textDecorationLine: 'underline' } : null,
+              ]}
             >
               {uploaderHandle}
             </Text>
-          </View>
+          </Pressable>
         </View>
 
         {/* Subtle bottom-right fullscreen hint icon */}
@@ -217,15 +263,17 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
           />
         ))}
 
-        <CartoonButton
-          onPress={onOpenTagSuggest}
-          bgColor={CARTOON_COLORS.yellow}
-          icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-          borderRadius={14}
-          shadowSize={2.5}
-          style={styles.suggestPlusCartoonBtn}
-          faceStyle={styles.suggestPlusCartoonFace}
-        />
+        {!isAdmin && (
+          <CartoonButton
+            onPress={onOpenTagSuggest}
+            bgColor={CARTOON_COLORS.yellow}
+            icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
+            borderRadius={14}
+            shadowSize={2.5}
+            style={styles.suggestPlusCartoonBtn}
+            faceStyle={styles.suggestPlusCartoonFace}
+          />
+        )}
       </ScrollView>
     </>
   );

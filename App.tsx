@@ -21,6 +21,7 @@ import { SearchResultsScreen } from './src/screens/SearchResultsScreen';
 import { AddMemeScreen } from './src/screens/AddMemeScreen';
 import { ExploreScreen } from './src/screens/ExploreScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { PublicProfileScreen } from './src/screens/PublicProfileScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { AdminManagementScreen } from './src/screens/AdminManagementScreen';
 import { MemeDetectiveScreen } from './src/screens/MemeDetectiveScreen';
@@ -40,7 +41,7 @@ import {
   getEffectiveAdminPermissions,
 } from './src/services/api';
 import { memeRequestsService } from './src/services/memeRequestsService';
-import { initializeAds } from './src/services/adManager';
+import { initializeAds, setAdsDisabledForUser } from './src/services/adManager';
 
 enableScreens(true);
 
@@ -56,6 +57,7 @@ export type RootStackParamList = {
   } | undefined;
   Explore: undefined;
   Profile: undefined;
+  PublicProfile: { username: string };
   Auth: undefined;
   AdminManagement: undefined;
   MemeDetective: undefined;
@@ -126,6 +128,10 @@ export default function App() {
   const [activeDefaultTag, setActiveDefaultTag] = useState('');
   const [userNickname, setUserNickname] = useState('enes');
   const [savedMemeIds, setSavedMemeIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setAdsDisabledForUser(isAdminOrCeo(currentUser?.role));
+  }, [currentUser?.role]);
 
   const loadSavedMemeIds = async () => {
     try {
@@ -262,6 +268,17 @@ export default function App() {
     }
   };
 
+  const handleOpenUserProfile = (username: string) => {
+    if (!navigationRef.isReady()) return;
+    const clean = username.replace(/^@+/, '').trim().toLowerCase();
+    if (!clean || clean === 'anonim') return;
+    if (currentUser?.username?.toLowerCase() === clean) {
+      navigationRef.navigate('Profile');
+    } else {
+      navigationRef.navigate('PublicProfile', { username: clean });
+    }
+  };
+
   const handleOpenDetectiveRequestById = async (requestId: string) => {
     if (!navigationRef.isReady()) return;
     try {
@@ -380,6 +397,7 @@ export default function App() {
                   savedMemeIds={savedMemeIds}
                   onToggleSaveMeme={handleToggleSaveMeme}
                   isAdmin={isAdminOrCeo(currentUser?.role)}
+                  onOpenUserProfile={handleOpenUserProfile}
                 />
               )}
             </Stack.Screen>
@@ -398,6 +416,7 @@ export default function App() {
                   savedMemeIds={savedMemeIds}
                   onToggleSaveMeme={handleToggleSaveMeme}
                   isAdmin={isAdminOrCeo(currentUser?.role)}
+                  onOpenUserProfile={handleOpenUserProfile}
                 />
               )}
             </Stack.Screen>
@@ -447,6 +466,25 @@ export default function App() {
                   onLogout={handleLogout}
                   currentUser={currentUser}
                   onOpenDetectiveRequest={handleOpenDetectiveRequestById}
+                  onOpenUserProfile={handleOpenUserProfile}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="PublicProfile">
+              {(props) => (
+                <PublicProfileScreen
+                  username={props.route.params.username}
+                  onBack={() => props.navigation.goBack()}
+                  onTabPress={handleTabPress}
+                  onSearchTagOrQuery={(q) => {
+                    setSearchQuery(q);
+                    props.navigation.navigate('SearchResults', { query: q });
+                  }}
+                  savedMemeIds={savedMemeIds}
+                  onToggleSaveMeme={handleToggleSaveMeme}
+                  isAdmin={isAdminOrCeo(currentUser?.role)}
+                  onOpenUserProfile={handleOpenUserProfile}
                 />
               )}
             </Stack.Screen>

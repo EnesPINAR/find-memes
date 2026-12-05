@@ -7,8 +7,7 @@ import {
   Modal,
   StyleSheet,
 } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
-import { Bookmark, Flag, Maximize2, Plus, Share2, X } from 'lucide-react-native';
+import { Bookmark, Flag, Maximize2, Pencil, Plus, Share2, Trash2, X } from 'lucide-react-native';
 import {
   CartoonCard,
   CartoonButton,
@@ -18,7 +17,7 @@ import {
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
 import { StarRating } from '../StarRating';
-import { VideoPreviewPlayer } from '../VideoPreviewPlayer';
+import { MemeMediaCarousel } from '../cartoon/MemeMediaCarousel';
 import { MemeItem } from '../../types/meme';
 import { exploreModalStyles, isVideoMeme } from './exploreModalStyles';
 
@@ -42,6 +41,12 @@ interface ExploreDetailModalProps {
   onSelectTag: (tag: string) => void;
   onOpenTagSuggest: (meme: MemeItem) => void;
   onMeasureRatio: (memeId: string, ratio: number) => void;
+  onPressUploader?: (username: string) => void;
+  initialSlideIndex?: number;
+  onSlideChange?: (index: number) => void;
+  isAdmin?: boolean;
+  onAdminEdit?: (meme: MemeItem) => void;
+  onAdminDelete?: (meme: MemeItem) => void;
 }
 
 export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
@@ -64,6 +69,12 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
   onSelectTag,
   onOpenTagSuggest,
   onMeasureRatio,
+  onPressUploader,
+  initialSlideIndex = 0,
+  onSlideChange,
+  isAdmin = false,
+  onAdminEdit,
+  onAdminDelete,
 }) => {
   return (
     <Modal
@@ -91,87 +102,120 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
               <View style={styles.detailHeaderRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.detailModalTitle}>{meme.title}</Text>
-                  <Text style={styles.detailUploaderSub} numberOfLines={1}>
-                    {uploaderHandle}
-                  </Text>
+                  {onPressUploader && meme.uploaderNickname ? (
+                    <Pressable
+                      onPress={() => {
+                        onClose();
+                        onPressUploader(meme.uploaderNickname);
+                      }}
+                      hitSlop={6}
+                      style={styles.detailUploaderPress}
+                    >
+                      <Text
+                        style={[styles.detailUploaderSub, styles.detailUploaderClickable]}
+                        numberOfLines={1}
+                      >
+                        {uploaderHandle}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text style={styles.detailUploaderSub} numberOfLines={1}>
+                      {uploaderHandle}
+                    </Text>
+                  )}
                 </View>
 
-                <Pressable
-                  onPress={() => onOpenReport(meme)}
-                  style={[
-                    styles.detailRandomMiniBtn,
-                    { backgroundColor: '#EF4444' },
-                  ]}
-                >
-                  <CartoonCornerGloss size="xs" top={2} left={2} />
-                  <Flag size={15} color="#FFFFFF" strokeWidth={2.8} />
-                </Pressable>
+                {isAdmin && onAdminEdit ? (
+                  <Pressable
+                    onPress={() => {
+                      onClose();
+                      onAdminEdit(meme);
+                    }}
+                    style={[
+                      styles.detailRandomMiniBtn,
+                      { backgroundColor: CARTOON_COLORS.yellow },
+                    ]}
+                    accessibilityLabel="Meme Düzenle"
+                  >
+                    <CartoonCornerGloss size="xs" top={2} left={2} />
+                    <Pencil size={14} color="#000000" strokeWidth={2.8} />
+                  </Pressable>
+                ) : null}
+
+                {isAdmin && onAdminDelete ? (
+                  <Pressable
+                    onPress={() => {
+                      onClose();
+                      onAdminDelete(meme);
+                    }}
+                    style={[
+                      styles.detailRandomMiniBtn,
+                      { backgroundColor: '#EF4444' },
+                    ]}
+                    accessibilityLabel="Meme Sil"
+                  >
+                    <CartoonCornerGloss size="xs" top={2} left={2} />
+                    <Trash2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => onOpenReport(meme)}
+                    style={[
+                      styles.detailRandomMiniBtn,
+                      { backgroundColor: '#EF4444' },
+                    ]}
+                  >
+                    <CartoonCornerGloss size="xs" top={2} left={2} />
+                    <Flag size={15} color="#FFFFFF" strokeWidth={2.8} />
+                  </Pressable>
+                )}
 
                 <Pressable onPress={onClose} style={exploreModalStyles.reportCloseBtn}>
                   <X size={18} color="#000000" strokeWidth={2.8} />
                 </Pressable>
               </View>
 
-              {/* Meme Media Preview Card */}
-              {isVideoMeme(meme) ? (
-                <CartoonCard
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={[
-                    styles.detailMediaCardInner,
-                    { height: Math.min(mediaHeight, maxMediaHeight) },
-                  ]}
-                >
-                  <VideoPreviewPlayer
-                    uri={meme.imageUrl}
-                    height={Math.min(mediaHeight, maxMediaHeight)}
-                  />
-                  <Pressable
-                    onPress={onOpenFullscreen}
-                    style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
-                  >
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </Pressable>
-                </CartoonCard>
-              ) : (
-                <CartoonCard
+              {/* Meme Media Preview Card (Single or Carousel) */}
+              <CartoonCard
+                borderRadius={18}
+                shadowOffset={4}
+                showGloss={false}
+                style={[
+                  styles.detailMediaCardWrap,
+                  !isVideoMeme(meme) ? { width: mediaWidth, alignSelf: 'center' } : null,
+                ]}
+                contentStyle={[
+                  styles.detailMediaCardInner,
+                  {
+                    width: mediaWidth,
+                    height: isVideoMeme(meme)
+                      ? Math.min(mediaHeight, maxMediaHeight)
+                      : mediaHeight,
+                  },
+                ]}
+              >
+                <MemeMediaCarousel
+                  meme={meme}
+                  width={mediaWidth}
+                  height={
+                    isVideoMeme(meme)
+                      ? Math.min(mediaHeight, maxMediaHeight)
+                      : mediaHeight
+                  }
+                  paused={!visible}
+                  contentFit="cover"
+                  initialIndex={initialSlideIndex}
+                  onIndexChange={onSlideChange}
+                  onPressImage={onOpenFullscreen}
+                  onMeasureRatio={onMeasureRatio}
+                />
+                <Pressable
                   onPress={onOpenFullscreen}
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={[
-                    styles.detailMediaCardWrap,
-                    { width: mediaWidth, alignSelf: 'center' },
-                  ]}
-                  contentStyle={[
-                    styles.detailMediaCardInner,
-                    { width: mediaWidth, height: mediaHeight },
-                  ]}
+                  style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
                 >
-                  <ExpoImage
-                    source={{ uri: meme.imageUrl }}
-                    style={[
-                      styles.detailMediaImage,
-                      { width: mediaWidth, height: mediaHeight },
-                    ]}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    transition={150}
-                    onLoad={(e) => {
-                      const w = e.source?.width;
-                      const h = e.source?.height;
-                      if (w && h) {
-                        onMeasureRatio(meme.id, w / h);
-                      }
-                    }}
-                  />
-                  <View style={styles.expandHintIcon} pointerEvents="none">
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </View>
-                </CartoonCard>
-              )}
+                  <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                </Pressable>
+              </CartoonCard>
 
               {/* 5-Star Rating + Save & Share Actions */}
               <View style={styles.detailActionsRow}>
@@ -229,15 +273,17 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
                   />
                 ))}
 
-                <CartoonButton
-                  onPress={() => onOpenTagSuggest(meme)}
-                  bgColor={CARTOON_COLORS.yellow}
-                  icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={14}
-                  shadowSize={2.5}
-                  style={exploreModalStyles.suggestPlusCartoonBtn}
-                  faceStyle={exploreModalStyles.suggestPlusCartoonFace}
-                />
+                {!isAdmin && (
+                  <CartoonButton
+                    onPress={() => onOpenTagSuggest(meme)}
+                    bgColor={CARTOON_COLORS.yellow}
+                    icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
+                    borderRadius={14}
+                    shadowSize={2.5}
+                    style={exploreModalStyles.suggestPlusCartoonBtn}
+                    faceStyle={exploreModalStyles.suggestPlusCartoonFace}
+                  />
+                )}
               </ScrollView>
             </View>
           )}
@@ -275,10 +321,18 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: '#000000',
   },
+  detailUploaderPress: {
+    alignSelf: 'flex-start',
+    marginTop: 1,
+  },
   detailUploaderSub: {
     ...CARTOON_FONTS.bold,
     fontSize: 12.5,
     color: '#475569',
+  },
+  detailUploaderClickable: {
+    color: '#0284C7',
+    textDecorationLine: 'underline',
   },
   detailRandomMiniBtn: {
     width: 32,

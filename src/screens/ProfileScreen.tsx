@@ -108,6 +108,7 @@ interface ProfileScreenProps {
   onLogout?: () => void;
   currentUser?: UserProfile | null;
   onOpenDetectiveRequest?: (requestId: string) => void;
+  onOpenUserProfile?: (username: string) => void;
 }
 
 type ProfileCollectionTab = 'uploaded' | 'starred' | 'saved';
@@ -134,6 +135,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onLogout,
   currentUser,
   onOpenDetectiveRequest,
+  onOpenUserProfile,
 }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -188,13 +190,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [draftBgThemeId, setDraftBgThemeId] = useState<string>('ocean_blue');
 
   useEffect(() => {
+    if (currentUser?.profileBgPattern || currentUser?.profileBgThemeId) {
+      const nextPattern = (currentUser.profileBgPattern as ProfileBgPattern) || 'sunburst';
+      const nextThemeId = currentUser.profileBgThemeId || 'ocean_blue';
+      setProfileBgPattern(nextPattern);
+      setProfileBgThemeId(nextThemeId);
+      setDraftBgPattern(nextPattern);
+      setDraftBgThemeId(nextThemeId);
+      saveStoredBgSettings(nextPattern, nextThemeId);
+      return;
+    }
     getStoredBgSettings().then(({ pattern, themeId }) => {
       setProfileBgPattern(pattern);
       setProfileBgThemeId(themeId);
       setDraftBgPattern(pattern);
       setDraftBgThemeId(themeId);
     });
-  }, []);
+  }, [currentUser?.profileBgPattern, currentUser?.profileBgThemeId]);
 
   // Settings (Gear Icon) Modal State (Password change, notifications, email, etc.)
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
@@ -918,6 +930,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           bio: draftBio.trim(),
           avatarEmoji: draftAvatarEmoji,
           avatarBg: draftAvatarBg,
+          profileBgPattern: draftBgPattern,
+          profileBgThemeId: draftBgThemeId,
         });
         const nextHandle = updated?.username || cleanHandle;
         MOCK_MEMES.forEach((m) => {
@@ -1050,6 +1064,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleOpenTagSuggestModal = (meme: MemeItem) => {
+    if (meme.status === 'PENDING') {
+      Alert.alert(
+        'Onay Bekliyor ⏳',
+        'Henüz onaylanmamış bir meme için etiket önerisi gönderilemez.'
+      );
+      return;
+    }
     setSelectedMeme(meme);
     setDetailModalVisible(false);
     setSuggestTagInput('');
@@ -1902,6 +1923,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onOpenSuggestTag={handleOpenTagSuggestModal}
         onOpenReport={handleOpenReportModal}
         onRequestDelete={handleRequestDeleteMeme}
+        onPressUploader={onOpenUserProfile}
+        isAdmin={isAdmin}
       />
 
       <DeleteMemeRequestModal

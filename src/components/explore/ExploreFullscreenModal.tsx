@@ -6,8 +6,9 @@ import {
   ScrollView,
   Modal,
   StyleSheet,
+  useWindowDimensions,
+  Platform,
 } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
 import { Bookmark, Flag, Plus, Share2, X } from 'lucide-react-native';
 import {
   CartoonButton,
@@ -16,9 +17,9 @@ import {
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../cartoon/CartoonUI';
-import { VideoPreviewPlayer } from '../VideoPreviewPlayer';
+import { MemeMediaCarousel } from '../cartoon/MemeMediaCarousel';
 import { MemeItem } from '../../types/meme';
-import { exploreModalStyles, isVideoMeme } from './exploreModalStyles';
+import { exploreModalStyles } from './exploreModalStyles';
 
 interface ExploreFullscreenModalProps {
   visible: boolean;
@@ -34,6 +35,10 @@ interface ExploreFullscreenModalProps {
   onToggleSave: (memeId: string) => void;
   onOpenReport: (meme: MemeItem) => void;
   onShare: (meme: MemeItem) => void;
+  onPressUploader?: (username: string) => void;
+  initialSlideIndex?: number;
+  onSlideChange?: (index: number) => void;
+  isAdmin?: boolean;
 }
 
 export const ExploreFullscreenModal: React.FC<ExploreFullscreenModalProps> = ({
@@ -50,7 +55,14 @@ export const ExploreFullscreenModal: React.FC<ExploreFullscreenModalProps> = ({
   onToggleSave,
   onOpenReport,
   onShare,
+  onPressUploader,
+  initialSlideIndex = 0,
+  onSlideChange,
+  isAdmin = false,
 }) => {
+  const { width: windowWidth } = useWindowDimensions();
+  const fsWidth = Platform.OS === 'web' && windowWidth > 500 ? 393 : windowWidth;
+  const fsHeight = Math.round(windowHeight * 0.62);
   return (
     <Modal
       visible={visible}
@@ -70,9 +82,30 @@ export const ExploreFullscreenModal: React.FC<ExploreFullscreenModalProps> = ({
             >
               <View style={styles.fullscreenTitleBlock}>
                 <Text style={styles.fullscreenTitleText}>{meme.title}</Text>
-                <Text style={styles.fullscreenSubText} numberOfLines={1}>
-                  {uploaderHandle}
-                </Text>
+                {onPressUploader && meme.uploaderNickname ? (
+                  <Pressable
+                    onPress={() => {
+                      onClose();
+                      onPressUploader(meme.uploaderNickname);
+                    }}
+                    hitSlop={6}
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    <Text
+                      style={[
+                        styles.fullscreenSubText,
+                        { color: '#38BDF8', textDecorationLine: 'underline' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {uploaderHandle}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text style={styles.fullscreenSubText} numberOfLines={1}>
+                    {uploaderHandle}
+                  </Text>
+                )}
               </View>
 
               <Pressable onPress={onClose} style={styles.fullscreenCloseBtn}>
@@ -81,37 +114,17 @@ export const ExploreFullscreenModal: React.FC<ExploreFullscreenModalProps> = ({
               </Pressable>
             </View>
 
-            {isVideoMeme(meme) ? (
-              <View style={styles.fullscreenMediaArea}>
-                <View
-                  style={{
-                    width: '92%',
-                    borderRadius: 18,
-                    overflow: 'hidden',
-                    borderWidth: 3,
-                    borderColor: '#000000',
-                    backgroundColor: '#000000',
-                  }}
-                >
-                  <VideoPreviewPlayer
-                    uri={meme.imageUrl}
-                    height={Math.min(windowHeight * 0.56, 380)}
-                  />
-                </View>
-              </View>
-            ) : (
-              <Pressable style={styles.fullscreenMediaArea} onPress={onClose}>
-                <ExpoImage
-                  source={{ uri: meme.imageUrl }}
-                  style={[
-                    styles.fullscreenImage,
-                    { height: windowHeight * 0.68 },
-                  ]}
-                  contentFit="contain"
-                  cachePolicy="memory-disk"
-                />
-              </Pressable>
-            )}
+            <View style={styles.fullscreenMediaArea}>
+              <MemeMediaCarousel
+                meme={meme}
+                width={fsWidth}
+                height={fsHeight}
+                paused={!visible}
+                contentFit="contain"
+                initialIndex={initialSlideIndex}
+                onIndexChange={onSlideChange}
+              />
+            </View>
 
             <View
               style={[
@@ -134,15 +147,17 @@ export const ExploreFullscreenModal: React.FC<ExploreFullscreenModalProps> = ({
                   />
                 ))}
 
-                <CartoonButton
-                  onPress={() => onOpenTagSuggest(meme)}
-                  bgColor={CARTOON_COLORS.yellow}
-                  icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={14}
-                  shadowSize={2.5}
-                  style={exploreModalStyles.suggestPlusCartoonBtn}
-                  faceStyle={exploreModalStyles.suggestPlusCartoonFace}
-                />
+                {!isAdmin && (
+                  <CartoonButton
+                    onPress={() => onOpenTagSuggest(meme)}
+                    bgColor={CARTOON_COLORS.yellow}
+                    icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
+                    borderRadius={14}
+                    shadowSize={2.5}
+                    style={exploreModalStyles.suggestPlusCartoonBtn}
+                    faceStyle={exploreModalStyles.suggestPlusCartoonFace}
+                  />
+                )}
               </ScrollView>
 
               <View style={styles.fullscreenActionRow}>

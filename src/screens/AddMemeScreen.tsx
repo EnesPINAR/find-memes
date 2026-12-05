@@ -75,7 +75,8 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   const [mediaMode, setMediaMode] = useState<MediaSourceMode>(
     initialMediaUrl ? 'url' : 'device'
   );
-  const [selectedMedia, setSelectedMedia] = useState<SelectedMedia | null>(null);
+  const [selectedMediaList, setSelectedMediaList] = useState<SelectedMedia[]>([]);
+  const selectedMedia = selectedMediaList[0] || null;
   const [mediaUrl, setMediaUrl] = useState(initialMediaUrl || '');
   const [urlMediaType, setUrlMediaType] = useState<'image' | 'video'>(() => {
     const trimmed = (initialMediaUrl || '').trim();
@@ -103,7 +104,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           ? 'video'
           : 'image'
       );
-      setSelectedMedia(null);
+      setSelectedMediaList([]);
       setTitle('');
       setAddedTags([]);
       setTagInput('');
@@ -212,7 +213,10 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     }
   };
 
-  const handlePickFromLibrary = async (filterType?: 'images' | 'videos') => {
+  const handlePickFromLibrary = async (
+    filterType?: 'images' | 'videos',
+    append = false
+  ) => {
     try {
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -228,49 +232,61 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
         ? [filterType]
         : ['images', 'videos'];
 
+      const remainingSlots = append
+        ? Math.max(1, 10 - selectedMediaList.length)
+        : 10;
+
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes,
         allowsEditing: false,
+        allowsMultipleSelection: true,
+        selectionLimit: remainingSlots,
         quality: 0.9,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const isVideo =
-          asset.type === 'video' ||
-          (asset.mimeType && asset.mimeType.startsWith('video/')) ||
-          /\.(mp4|mov|webm|mkv|avi)$/i.test(asset.uri);
+        const picked: SelectedMedia[] = [];
+        for (const asset of result.assets) {
+          const isVideo =
+            asset.type === 'video' ||
+            (asset.mimeType && asset.mimeType.startsWith('video/')) ||
+            /\.(mp4|mov|webm|mkv|avi)$/i.test(asset.uri);
 
-        if (isVideo) {
-          const durationSec =
-            asset.duration != null
-              ? asset.duration > 1000
-                ? asset.duration / 1000
-                : asset.duration
-              : 0;
-          if (durationSec > MAX_VIDEO_DURATION_SECONDS) {
-            showValidationError(
-              `Video süresi en fazla ${MAX_VIDEO_DURATION_SECONDS} saniye olabilir.`
-            );
-            return;
+          if (isVideo) {
+            const durationSec =
+              asset.duration != null
+                ? asset.duration > 1000
+                  ? asset.duration / 1000
+                  : asset.duration
+                : 0;
+            if (durationSec > MAX_VIDEO_DURATION_SECONDS) {
+              showValidationError(
+                `Video süresi en fazla ${MAX_VIDEO_DURATION_SECONDS} saniye olabilir.`
+              );
+              return;
+            }
+            if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
+              showValidationError(
+                `Video boyutu en fazla ${MAX_VIDEO_SIZE_MB} MB olabilir.`
+              );
+              return;
+            }
           }
-          if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
-            showValidationError(
-              `Video boyutu en fazla ${MAX_VIDEO_SIZE_MB} MB olabilir.`
-            );
-            return;
-          }
+
+          picked.push({
+            uri: asset.uri,
+            mediaType: isVideo ? 'video' : 'image',
+            fileName: asset.fileName || (isVideo ? 'meme-video.mp4' : 'meme-foto.jpg'),
+            mimeType: asset.mimeType ?? null,
+            duration: asset.duration,
+            width: asset.width,
+            fileSize: asset.fileSize,
+          });
         }
 
-        setSelectedMedia({
-          uri: asset.uri,
-          mediaType: isVideo ? 'video' : 'image',
-          fileName: asset.fileName || (isVideo ? 'meme-video.mp4' : 'meme-foto.jpg'),
-          mimeType: asset.mimeType ?? null,
-          duration: asset.duration,
-          width: asset.width,
-          fileSize: asset.fileSize,
-        });
+        setSelectedMediaList((prev) =>
+          append ? [...prev, ...picked].slice(0, 10) : picked.slice(0, 10)
+        );
         setErrorMessage(null);
       }
     } catch {
@@ -316,15 +332,18 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
             return;
           }
         }
-        setSelectedMedia({
-          uri: asset.uri,
-          mediaType: isVideo ? 'video' : 'image',
-          fileName: asset.fileName || (isVideo ? 'kamera-video.mp4' : 'kamera-foto.jpg'),
-          mimeType: asset.mimeType ?? null,
-          duration: asset.duration,
-          width: asset.width,
-          fileSize: asset.fileSize,
-        });
+        setSelectedMediaList((prev) => [
+          ...prev,
+          {
+            uri: asset.uri,
+            mediaType: (isVideo ? 'video' : 'image') as 'image' | 'video',
+            fileName: asset.fileName || (isVideo ? 'kamera-video.mp4' : 'kamera-foto.jpg'),
+            mimeType: asset.mimeType ?? null,
+            duration: asset.duration,
+            width: asset.width,
+            fileSize: asset.fileSize,
+          },
+        ].slice(0, 10));
         setErrorMessage(null);
       }
     } catch {
@@ -404,46 +423,49 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
           tags: finalTags,
         });
         createdMemeId = pendingMemeId;
-      } else if (hasDeviceMedia && selectedMedia) {
-        let uploadUri = selectedMedia.uri;
-        let fileName =
-          selectedMedia.fileName ||
-          `meme-${Date.now()}.${selectedMedia.mediaType === 'video' ? 'mp4' : 'jpg'}`;
-        let mimeType =
-          selectedMedia.mimeType ||
-          (selectedMedia.mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
-
-        if (selectedMedia.mediaType === 'image' && Platform.OS !== 'web') {
-          try {
-            const context = ImageManipulator.manipulate(selectedMedia.uri);
-            if (!selectedMedia.width || selectedMedia.width > 1080) {
-              context.resize({ width: 1080 });
-            }
-            const rendered = await context.renderAsync();
-            const saved = await rendered.saveAsync({
-              compress: 0.8,
-              format: SaveFormat.JPEG,
-            });
-            uploadUri = saved.uri;
-            fileName = `meme-${Date.now()}.jpg`;
-            mimeType = 'image/jpeg';
-            context.release();
-            rendered.release();
-          } catch (compErr) {
-            console.warn('Image compression skipped, using original:', compErr);
-          }
-        }
-
+      } else if (hasDeviceMedia && selectedMediaList.length > 0) {
         const formData = new FormData();
-        if (Platform.OS === 'web') {
-          const blob = await (await fetch(uploadUri)).blob();
-          formData.append('file', blob, fileName);
-        } else {
-          formData.append('file', {
-            uri: uploadUri,
-            name: fileName,
-            type: mimeType,
-          } as any);
+        for (let idx = 0; idx < selectedMediaList.length; idx++) {
+          const item = selectedMediaList[idx];
+          let uploadUri = item.uri;
+          let fileName =
+            item.fileName ||
+            `meme-${Date.now()}-${idx}.${item.mediaType === 'video' ? 'mp4' : 'jpg'}`;
+          let mimeType =
+            item.mimeType ||
+            (item.mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
+
+          if (item.mediaType === 'image' && Platform.OS !== 'web') {
+            try {
+              const context = ImageManipulator.manipulate(item.uri);
+              if (!item.width || item.width > 1080) {
+                context.resize({ width: 1080 });
+              }
+              const rendered = await context.renderAsync();
+              const saved = await rendered.saveAsync({
+                compress: 0.8,
+                format: SaveFormat.JPEG,
+              });
+              uploadUri = saved.uri;
+              fileName = `meme-${Date.now()}-${idx}.jpg`;
+              mimeType = 'image/jpeg';
+              context.release();
+              rendered.release();
+            } catch (compErr) {
+              console.warn('Image compression skipped, using original:', compErr);
+            }
+          }
+
+          if (Platform.OS === 'web') {
+            const blob = await (await fetch(uploadUri)).blob();
+            formData.append('files', blob, fileName);
+          } else {
+            formData.append('files', {
+              uri: uploadUri,
+              name: fileName,
+              type: mimeType,
+            } as any);
+          }
         }
         formData.append('title', cleanTitle);
         formData.append('tags', finalTags.join(','));
@@ -482,7 +504,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
     }
 
     setIsSubmitting(false);
-    setSelectedMedia(null);
+    setSelectedMediaList([]);
     setMediaUrl('');
     setTitle('');
     setTagInput('');
@@ -568,7 +590,11 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
               setErrorMessage(null);
             }}
             selectedMedia={selectedMedia}
-            onClearSelectedMedia={() => setSelectedMedia(null)}
+            selectedMediaList={selectedMediaList}
+            onClearSelectedMedia={() => setSelectedMediaList([])}
+            onRemoveMediaAt={(idx) =>
+              setSelectedMediaList((prev) => prev.filter((_, i) => i !== idx))
+            }
             onPickFromLibrary={handlePickFromLibrary}
             onCaptureCamera={handleCaptureCamera}
             mediaUrl={mediaUrl}

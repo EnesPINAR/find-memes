@@ -7,10 +7,13 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto';
+import { MailService } from './mail.service';
 
 @Injectable()
 export class AuthService {
@@ -18,6 +21,7 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private configService: ConfigService,
+    private mailService: MailService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -149,6 +153,116 @@ export class AuthService {
       data: { refreshTokenHash: null },
     });
     return { message: 'Başarıyla çıkış yapıldı' };
+  }
+
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const normalizedEmail = dto.email.toLowerCase().trim();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        email: normalizedEmail,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+      },
+    });
+
+    if (user) {
+      const code = crypto.randomInt(100000, 1000000).toString();
+      const resetCodeHash = await bcrypt.hash(code, 10);
+      const resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          resetCodeHash,
+          resetCodeExpiresAt,
+          resetCodeAttempts: 0,
+        },
+      });
+
+      await this.mailService.sendPasswordResetCode(
+        user.email,
+        code,
+        user.fullName,
+      );
+    }
+
+    return {
+      message:
+        'Eğer bu e-posta adresiyle kayıtlı bir hesap varsa 6 haneli doğrulama kodu gönderildi.',
+    };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const normalizedEmail = dto.email.toLowerCase().trim();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        email: normalizedEmail,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        resetCodeHash: true,
+        resetCodeExpiresAt: true,
+        resetCodeAttempts: true,
+      },
+    });
+
+    if (
+      !user ||
+      !user.resetCodeHash ||
+      !user.resetCodeExpiresAt ||
+      user.resetCodeExpiresAt <= new Date()
+    ) {
+      throw new BadRequestException(
+        'Doğrulama kodu geçersiz veya süresi dolmuş. Lütfen yeni kod isteyin.',
+      );
+    }
+
+    if (user.resetCodeAttempts >= 5) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          resetCodeHash: null,
+          resetCodeExpiresAt: null,
+          resetCodeAttempts: 0,
+        },
+      });
+      throw new BadRequestException(
+        'Çok fazla hatalı deneme yaptınız. Lütfen yeni bir doğrulama kodu isteyin.',
+      );
+    }
+
+    const codeMatches = await bcrypt.compare(dto.code, user.resetCodeHash);
+    if (!codeMatches) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { resetCodeAttempts: { increment: 1 } },
+      });
+      throw new BadRequestException('Doğrulama kodu hatalı.');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        resetCodeHash: null,
+        resetCodeExpiresAt: null,
+        resetCodeAttempts: 0,
+        refreshTokenHash: null,
+      },
+    });
+
+    return {
+      message:
+        'Şifreniz başarıyla güncellendi! Yeni şifrenizle giriş yapabilirsiniz.',
+    };
   }
 
   private async updateRefreshToken(userId: string, refreshToken: string) {

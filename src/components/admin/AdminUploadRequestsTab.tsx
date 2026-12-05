@@ -3,13 +3,13 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { CheckCircle2, Clock, Sparkles, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton, CARTOON_COLORS } from '../cartoon/CartoonUI';
 import { AdminPendingMeme } from '../../services/api';
-import { AdminMediaThumbnail } from './AdminMediaThumbnail';
+import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
 import { adminCardStyles } from './adminCardStyles';
 
 interface AdminUploadRequestsTabProps {
   items: AdminPendingMeme[];
   actionInProgressId: string | null;
-  onOpenFullscreen: (media: { url: string; title: string; isVideo: boolean }) => void;
+  onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onEdit: (item: AdminPendingMeme) => void;
   onApprove: (id: string, title: string) => void;
   onReject: (id: string, title: string) => void;
@@ -59,6 +59,7 @@ export const AdminUploadRequestsTab: React.FC<AdminUploadRequestsTabProps> = ({
                 title={item.title}
                 mediaType={item.mediaType}
                 thumbnailUrl={item.thumbnailUrl}
+                mediaItems={item.mediaItems}
                 onOpenFullscreen={onOpenFullscreen}
               />
 

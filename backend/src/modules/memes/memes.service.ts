@@ -11,7 +11,7 @@ import { CreateMemeDto } from './dto/create-meme.dto';
 import { ExploreQueryDto } from './dto/explore-query.dto';
 import { SuggestTagDto } from './dto/suggest-tag.dto';
 import { MemeDeleteRequestDto } from './dto/delete-request.dto';
-import { MemeStatus, RequestStatus, Prisma } from '@prisma/client';
+import { MemeStatus, RequestStatus, Role, Prisma } from '@prisma/client';
 
 @Injectable()
 export class MemesService {
@@ -20,33 +20,100 @@ export class MemesService {
     private storageService: StorageService,
   ) {}
 
-  async create(file: Express.Multer.File | undefined, dto: CreateMemeDto, userId: string) {
-    let finalMediaUrl: string;
-    let finalThumbnailUrl: string | undefined;
-    let finalMediaType: any = 'IMAGE';
-    let finalAspectRatio = 1.0;
+  async create(
+    fileOrFiles: Express.Multer.File | Express.Multer.File[] | undefined,
+    dto: CreateMemeDto,
+    userId: string,
+  ) {
+    const files = Array.isArray(fileOrFiles)
+      ? fileOrFiles.filter(Boolean)
+      : fileOrFiles
+      ? [fileOrFiles]
+      : [];
 
-    if (file) {
-      const uploadResult = await this.storageService.uploadFile(file);
-      finalMediaUrl = uploadResult.url;
-      finalThumbnailUrl = uploadResult.thumbnailUrl;
-      finalMediaType = uploadResult.mediaType;
-      finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : uploadResult.aspectRatio;
+    const slides: {
+      url: string;
+      thumbnailUrl?: string | null;
+      mediaType: 'image' | 'video';
+    }[] = [];
+
+    let finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : 1.0;
+
+    if (files.length > 0) {
+      for (let i = 0; i < files.length; i++) {
+        const uploadResult = await this.storageService.uploadFile(files[i]);
+        slides.push({
+          url: uploadResult.url,
+          thumbnailUrl: uploadResult.thumbnailUrl || null,
+          mediaType: uploadResult.mediaType === 'VIDEO' ? 'video' : 'image',
+        });
+        if (i === 0 && !dto.aspectRatio) {
+          finalAspectRatio = uploadResult.aspectRatio;
+        }
+      }
+    } else if (dto.mediaItems && dto.mediaItems.trim().length > 0) {
+      let parsed: any[] = [];
+      try {
+        parsed = JSON.parse(dto.mediaItems);
+      } catch {
+        throw new BadRequestException('Geçersiz mediaItems formatı');
+      }
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        throw new BadRequestException('En az bir medya öğesi gereklidir');
+      }
+      for (const item of parsed.slice(0, 10)) {
+        const rawUrl = typeof item?.url === 'string' ? item.url.trim() : '';
+        if (!rawUrl) continue;
+        const ytMatch = rawUrl.match(
+          /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i,
+        );
+        if (ytMatch) {
+          slides.push({
+            url: rawUrl,
+            thumbnailUrl: `https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`,
+            mediaType: 'video',
+          });
+        } else {
+          const isVid =
+            String(item?.mediaType || '').toLowerCase() === 'video' ||
+            /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(rawUrl);
+          slides.push({
+            url: rawUrl,
+            thumbnailUrl: item?.thumbnailUrl || null,
+            mediaType: isVid ? 'video' : 'image',
+          });
+        }
+      }
     } else if (dto.mediaUrl && dto.mediaUrl.trim().length > 0) {
-      finalMediaUrl = dto.mediaUrl.trim();
-      const ytMatch = finalMediaUrl.match(
+      const url = dto.mediaUrl.trim();
+      const ytMatch = url.match(
         /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i,
       );
       if (ytMatch) {
-        finalMediaType = 'VIDEO';
-        finalThumbnailUrl = `https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+        slides.push({
+          url,
+          thumbnailUrl: `https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`,
+          mediaType: 'video',
+        });
       } else {
-        finalMediaType = dto.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE';
+        slides.push({
+          url,
+          thumbnailUrl: null,
+          mediaType: dto.mediaType === 'VIDEO' ? 'video' : 'image',
+        });
       }
-      finalAspectRatio = dto.aspectRatio ? Number(dto.aspectRatio) : 1.0;
-    } else {
-      throw new BadRequestException('Lütfen bir görsel veya video dosyası yükleyin ya da geçerli bir medya URL’si girin');
     }
+
+    if (slides.length === 0) {
+      throw new BadRequestException(
+        'Lütfen bir görsel veya video dosyası yükleyin ya da geçerli bir medya URL’si girin',
+      );
+    }
+
+    const firstSlide = slides[0];
+    const finalMediaUrl = firstSlide.url;
+    const finalThumbnailUrl = firstSlide.thumbnailUrl || undefined;
+    const finalMediaType: any = firstSlide.mediaType === 'video' ? 'VIDEO' : 'IMAGE';
 
     // Parse and sanitize tags
     const tagNames = (Array.isArray(dto.tags) ? dto.tags.join(',') : dto.tags)
@@ -125,6 +192,9 @@ export class MemesService {
             mediaUrl: finalMediaUrl,
             thumbnailUrl: finalThumbnailUrl,
             mediaType: finalMediaType,
+            ...(slides.length > 1
+              ? { mediaItems: slides as unknown as Prisma.InputJsonValue }
+              : {}),
             aspectRatio,
             uploaderId: userId,
             status: MemeStatus.PENDING,
@@ -290,6 +360,43 @@ export class MemesService {
     return this.formatMeme(randomMeme, currentUserId);
   }
 
+  async getPopularTags(limit = 15): Promise<{ name: string; count: number }[]> {
+    const safeLimit = Math.max(1, Math.min(30, Number(limit) || 15));
+
+    const grouped = await this.prisma.memeTag.groupBy({
+      by: ['tagId'],
+      where: {
+        meme: { status: MemeStatus.ACTIVE },
+      },
+      _count: {
+        tagId: true,
+      },
+      orderBy: {
+        _count: {
+          tagId: 'desc',
+        },
+      },
+      take: safeLimit,
+    });
+
+    if (grouped.length === 0) return [];
+
+    const tagIds = grouped.map((g) => g.tagId);
+    const tags = await this.prisma.tag.findMany({
+      where: { id: { in: tagIds } },
+      select: { id: true, name: true },
+    });
+    const tagMap = new Map(tags.map((t) => [t.id, t.name]));
+
+    return grouped
+      .map((g) => ({
+        name: tagMap.get(g.tagId) || '',
+        count: g._count.tagId,
+      }))
+      .filter((t) => Boolean(t.name))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr'));
+  }
+
   async getById(id: string, currentUserId?: string) {
     const meme = await this.prisma.meme.findUnique({
       where: { id },
@@ -330,10 +437,26 @@ export class MemesService {
   }
 
   async suggestTag(memeId: string, dto: SuggestTagDto, userId: string) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (actor && (actor.role === Role.ADMIN || actor.role === Role.CEO)) {
+      throw new BadRequestException(
+        'Yöneticiler etiket önerisi yerine memeyi doğrudan düzenleyebilir',
+      );
+    }
+
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
       include: { tags: { include: { tag: true } } },
     });
+
+    if (meme?.status === MemeStatus.PENDING) {
+      throw new BadRequestException(
+        'Henüz onaylanmamış bir meme için etiket önerisi gönderilemez',
+      );
+    }
 
     if (!meme || meme.status !== MemeStatus.ACTIVE) {
       throw new NotFoundException('Meme bulunamadı veya aktif değil');
@@ -477,6 +600,9 @@ export class MemesService {
       thumbnailUrl: meme.thumbnailUrl || null,
       imageUrl: meme.mediaUrl, // Mobile backward compatibility alias
       mediaType: meme.mediaType?.toLowerCase() || 'image',
+      ...(Array.isArray(meme.mediaItems) && meme.mediaItems.length > 1
+        ? { mediaItems: meme.mediaItems }
+        : {}),
       aspectRatio: meme.aspectRatio || 1.0,
       tags,
       uploaderId: meme.uploaderId,

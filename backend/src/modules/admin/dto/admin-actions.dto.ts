@@ -3,6 +3,7 @@ import { ReportStatus } from '@prisma/client';
 import {
   IsArray,
   IsEnum,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -68,4 +69,18 @@ export class AdminUpdateMemeDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+}
+
+export class AdminDeleteMemeDto {
+  @ApiProperty({ description: 'Silme sebebi (zorunlu)' })
+  @IsString()
+  @IsNotEmpty({ message: 'Silme sebebi seçilmesi zorunludur' })
+  @MaxLength(200)
+  reason: string;
+
+  @ApiPropertyOptional({ description: 'Ek açıklama notu' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }

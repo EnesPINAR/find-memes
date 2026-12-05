@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
-import { Clock, Play, Star } from 'lucide-react-native';
+import { Clock, Layers, Play, Star } from 'lucide-react-native';
 import {
   CartoonCard,
   CARTOON_COLORS,
@@ -104,34 +104,45 @@ export const MemeMasonryCard: React.FC<MemeMasonryCardProps> = ({
           </View>
         ) : null}
 
-        {/* Bottom Left Small Average Rating */}
-        <View style={styles.pinBottomLeftRating} pointerEvents="none">
-          <View style={styles.pinRatingTextWrap}>
-            <Text style={[styles.pinRatingText, styles.pinRatingStroke]}>
-              {formattedAvg}
+        {(meme.mediaItems?.length ?? 0) > 1 ? (
+          <View style={styles.pinCarouselBadge} pointerEvents="none">
+            <Layers size={10} color="#FFFFFF" strokeWidth={2.6} />
+            <Text style={styles.pinCarouselBadgeText}>
+              {meme.mediaItems?.length}
             </Text>
-            <Text style={styles.pinRatingText}>{formattedAvg}</Text>
           </View>
-          <Star
-            size={11}
-            color="#000000"
-            fill={CARTOON_COLORS.yellow}
-            strokeWidth={2.4}
-          />
+        ) : null}
+
+        {/* Bottom Overlay Row: Left Rating + Right Uploader Nickname */}
+        <View style={styles.pinBottomOverlayRow} pointerEvents="none">
+          <View style={styles.pinBottomLeftRating}>
+            <View style={styles.pinRatingTextWrap}>
+              <Text style={[styles.pinRatingText, styles.pinRatingStroke]}>
+                {formattedAvg}
+              </Text>
+              <Text style={styles.pinRatingText}>{formattedAvg}</Text>
+            </View>
+            <Star
+              size={11}
+              color="#000000"
+              fill={CARTOON_COLORS.yellow}
+              strokeWidth={2.4}
+            />
+          </View>
+
+          <View style={styles.pinBottomRightUploaderWrap}>
+            <Text
+              style={styles.pinBottomRightUploaderText}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {itemUploader}
+            </Text>
+          </View>
         </View>
       </CartoonCard>
 
       <Pressable onPress={onPress} style={styles.pinFooterBlock}>
-        <Text
-          style={[
-            styles.pinUploaderText,
-            isDark && styles.pinUploaderTextDark,
-          ]}
-          numberOfLines={1}
-          ellipsizeMode="tail"
-        >
-          {itemUploader}
-        </Text>
         <Text
           style={[
             styles.pinTitleText,
@@ -193,14 +204,55 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     color: '#000000',
   },
-  pinBottomLeftRating: {
+  pinCarouselBadge: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  pinCarouselBadgeText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 9.5,
+    color: '#FFFFFF',
+  },
+  pinBottomOverlayRow: {
     position: 'absolute',
     bottom: 7,
     left: 9,
+    right: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  pinBottomLeftRating: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
     backgroundColor: 'transparent',
+    flexShrink: 0,
+  },
+  pinBottomRightUploaderWrap: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'flex-end',
+  },
+  pinBottomRightUploaderText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 10.5,
+    color: '#FFFFFF',
+    textAlign: 'right',
+    textShadowColor: '#000000',
+    textShadowOffset: { width: 0, height: 1.5 },
+    textShadowRadius: 2.5,
   },
   pinRatingTextWrap: {
     position: 'relative',
@@ -222,29 +274,12 @@ const styles = StyleSheet.create({
   pinFooterBlock: {
     marginTop: 6,
     paddingHorizontal: 3,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  pinUploaderText: {
-    ...CARTOON_FONTS.bold,
-    fontSize: 11,
-    color: '#64748B',
-    maxWidth: '46%',
-  },
-  pinUploaderTextDark: {
-    color: CARTOON_COLORS.yellow,
-    textShadowColor: '#000000',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
   },
   pinTitleText: {
     ...CARTOON_FONTS.extraBold,
     fontSize: 12.5,
     color: '#0F172A',
-    flex: 1,
-    textAlign: 'right',
+    textAlign: 'left',
   },
   pinTitleTextDark: {
     color: '#FFFFFF',

@@ -59,9 +59,11 @@ export const DetectiveNewRequestModal: React.FC<DetectiveNewRequestModalProps> =
 
             {/* Modal Header */}
             <View style={styles.newReqHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={{ fontSize: 24 }}>🕵️‍♂️</Text>
-                <Text style={styles.newReqHeaderTitle}>Aklındaki Meme'i Tarif Et</Text>
+              <View style={styles.newReqHeaderTitleWrap}>
+                <Text style={{ fontSize: 22 }}>🕵️‍♂️</Text>
+                <Text style={styles.newReqHeaderTitle} numberOfLines={2}>
+                  Aklındaki Meme'i Tarif Et
+                </Text>
               </View>
               <Pressable onPress={onClose} style={styles.newReqCloseBtn}>
                 <X size={18} color="#000000" strokeWidth={3} />
@@ -74,12 +76,14 @@ export const DetectiveNewRequestModal: React.FC<DetectiveNewRequestModalProps> =
 
             {/* Form Inputs */}
             <ScrollView
-              style={{ maxHeight: 260 }}
+              style={styles.formScroll}
+              contentContainerStyle={styles.formScrollContent}
+              bounces={false}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
               {/* Title Input */}
-              <Text style={styles.inputLabel}>Başlık / Kısa Tanım *</Text>
+              <Text style={[styles.inputLabel, styles.firstInputLabel]}>Başlık / Kısa Tanım *</Text>
               <TextInput
                 value={title}
                 onChangeText={onChangeTitle}
@@ -109,6 +113,9 @@ export const DetectiveNewRequestModal: React.FC<DetectiveNewRequestModalProps> =
                 label={isCreating ? 'Yayınlanıyor...' : 'Talebi Topluluğa Sor 🚀'}
                 bgColor={CARTOON_COLORS.yellow}
                 onPress={onSubmit}
+                style={styles.submitBtn}
+                faceStyle={styles.submitBtnFace}
+                textStyle={styles.submitBtnText}
               />
             </View>
           </View>
@@ -129,6 +136,7 @@ const styles = StyleSheet.create({
   newReqModalCard: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '90%',
     position: 'relative',
   },
   newReqModalCardShadow: {
@@ -145,8 +153,9 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: '#000000',
     borderRadius: 24,
-    padding: 18,
-    maxHeight: '92%',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
   },
   newReqHeader: {
     flexDirection: 'row',
@@ -154,10 +163,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 4,
   },
+  newReqHeaderTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8,
+  },
   newReqHeaderTitle: {
     ...CARTOON_FONTS.extraBold,
-    fontSize: 18,
+    fontSize: 17,
     color: '#000000',
+    flexShrink: 1,
   },
   newReqCloseBtn: {
     width: 32,
@@ -168,20 +186,30 @@ const styles = StyleSheet.create({
     borderColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   newReqHeaderSubtitle: {
     ...CARTOON_FONTS.bold,
     fontSize: 12,
     color: '#64748B',
     lineHeight: 16,
-    marginBottom: 14,
+    marginBottom: 8,
+  },
+  formScroll: {
+    flexGrow: 0,
+  },
+  formScrollContent: {
+    paddingBottom: 2,
   },
   inputLabel: {
     ...CARTOON_FONTS.extraBold,
     fontSize: 12,
     color: '#000000',
     marginBottom: 4,
-    marginTop: 8,
+    marginTop: 10,
+  },
+  firstInputLabel: {
+    marginTop: 2,
   },
   cartoonInput: {
     backgroundColor: '#F8FAFC',
@@ -195,12 +223,24 @@ const styles = StyleSheet.create({
     color: '#000000',
   },
   cartoonInputArea: {
-    height: 85,
+    height: 88,
     textAlignVertical: 'top',
   },
   newReqActionsRow: {
-    marginTop: 14,
+    marginTop: 12,
     width: '100%',
-    paddingBottom: 2,
+    alignItems: 'center',
+  },
+  submitBtn: {
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  submitBtnFace: {
+    width: '100%',
+    paddingVertical: 12,
+  },
+  submitBtnText: {
+    fontSize: 15,
   },
 });

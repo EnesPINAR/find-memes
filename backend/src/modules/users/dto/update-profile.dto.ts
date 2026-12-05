@@ -36,6 +36,18 @@ export class UpdateProfileDto {
   @IsString()
   avatarBg?: string;
 
+  @ApiPropertyOptional({ example: 'sunburst', description: 'Profil arka plan deseni' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  profileBgPattern?: string;
+
+  @ApiPropertyOptional({ example: 'ocean_blue', description: 'Profil arka plan renk teması' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  profileBgThemeId?: string;
+
   @ApiPropertyOptional({ example: true, description: 'Bildirim açık/kapalı durumu' })
   @IsOptional()
   @IsBoolean()

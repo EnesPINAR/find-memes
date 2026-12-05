@@ -3,13 +3,13 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { CheckCircle2, Clock, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton, CARTOON_COLORS } from '../cartoon/CartoonUI';
 import { AdminSuggestedTag } from '../../services/api';
-import { AdminMediaThumbnail } from './AdminMediaThumbnail';
+import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
 import { adminCardStyles, formatAdminDate } from './adminCardStyles';
 
 interface AdminSuggestedTagsTabProps {
   items: AdminSuggestedTag[];
   actionInProgressId: string | null;
-  onOpenFullscreen: (media: { url: string; title: string; isVideo: boolean }) => void;
+  onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onApprove: (item: AdminSuggestedTag) => void;
   onReject: (item: AdminSuggestedTag) => void;
 }
@@ -47,6 +47,7 @@ export const AdminSuggestedTagsTab: React.FC<AdminSuggestedTagsTabProps> = ({
                 title={tagItem.meme.title}
                 mediaType={tagItem.meme.mediaType}
                 thumbnailUrl={tagItem.meme.thumbnailUrl}
+                mediaItems={(tagItem.meme as any).mediaItems}
                 onOpenFullscreen={onOpenFullscreen}
               />
 

@@ -1,4 +1,5 @@
 import { MemeItem, SearchResultData } from '../types/meme';
+import { rankMemesByQuery } from '../utils/fuzzySearch';
 
 export const MOCK_MEMES: MemeItem[] = [
   {
@@ -124,12 +125,12 @@ export function searchMemes(query: string): SearchResultData {
     };
   }
 
-  // Filter matching memes by title or tags
-  const matched = MOCK_MEMES.filter((m) =>
-    m.title.toLowerCase().includes(cleanQuery) ||
-    m.tags.some((t) => t.toLowerCase().includes(cleanQuery)) ||
-    m.uploaderNickname.toLowerCase().includes(cleanQuery)
-  );
+  // Filter matching memes using shared Turkish-aware fuzzy search
+  const matched = rankMemesByQuery(MOCK_MEMES, cleanQuery, (m) => ({
+    title: m.title,
+    tags: m.tags,
+    uploaderUsername: m.uploaderNickname,
+  }));
 
   if (matched.length > 0) {
     const bestMatch = matched[0];

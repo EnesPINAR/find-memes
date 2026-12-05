@@ -8,10 +8,10 @@ import {
   Query,
   UseGuards,
   UseInterceptors,
-  UploadedFile,
+  UploadedFiles,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
   ApiOperation,
@@ -57,6 +57,15 @@ export class MemesController {
     return this.memesService.getRandom(currentUserId);
   }
 
+  @Get('popular-tags')
+  @ApiOperation({
+    summary: 'En popüler etiketleri kullanım sayısına göre sıralı getirir',
+  })
+  @ApiResponse({ status: 200, description: 'Popüler etiketler listesi' })
+  async getPopularTags(@Query('limit') limit?: string) {
+    return this.memesService.getPopularTags(limit ? Number(limit) : 15);
+  }
+
   @Get(':id')
   @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Meme detayını getirir' })
@@ -73,18 +82,25 @@ export class MemesController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: 25 * 1024 * 1024 },
-    }),
+    FileFieldsInterceptor(
+      [
+        { name: 'file', maxCount: 1 },
+        { name: 'files', maxCount: 10 },
+      ],
+      {
+        limits: { fileSize: 25 * 1024 * 1024 },
+      },
+    ),
   )
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Yeni meme yükle (Görsel veya Video)' })
+  @ApiOperation({ summary: 'Yeni meme yükle (Tekli veya kaydırmalı çoklu Görsel/Video)' })
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['file', 'title', 'tags'],
+      required: ['title', 'tags'],
       properties: {
         file: { type: 'string', format: 'binary' },
+        files: { type: 'array', items: { type: 'string', format: 'binary' } },
         title: { type: 'string', example: 'Pazartesi Sabahı Alarm Çalınca' },
         tags: { type: 'string', example: 'pazartesi,alarm,uyku,komik' },
         aspectRatio: { type: 'number', example: 0.77 },
@@ -93,11 +109,16 @@ export class MemesController {
   })
   @ApiResponse({ status: 201, description: 'Meme başarıyla yüklendi' })
   async upload(
-    @UploadedFile() file: Express.Multer.File | undefined,
+    @UploadedFiles()
+    uploaded: { file?: Express.Multer.File[]; files?: Express.Multer.File[] } | undefined,
     @Body() dto: CreateMemeDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.memesService.create(file, dto, userId);
+    const uploadedFiles = [
+      ...(uploaded?.file || []),
+      ...(uploaded?.files || []),
+    ];
+    return this.memesService.create(uploadedFiles, dto, userId);
   }
 
   @Post(':id/suggest-tag')

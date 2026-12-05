@@ -13,10 +13,10 @@ import { ColorfulTitle } from '../components/ColorfulTitle';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
 import {
   CartoonSearchInput,
-  CartoonBadge,
   CartoonCornerGloss,
   CARTOON_COLORS,
 } from '../components/cartoon/CartoonUI';
+import { PopularTagsBar } from '../components/cartoon/PopularTagsBar';
 
 interface SearchHomeScreenProps {
   onSearch: (query: string) => void;
@@ -24,7 +24,6 @@ interface SearchHomeScreenProps {
   isAdmin?: boolean;
 }
 
-const POPULAR_TAGS = ['hamster', 'yazılımcı', 'kedi', 'doge', 'sınav', 'pazartesi'];
 const BG_SOURCE = require('../../assets/images/rainbow_hamsters.jpg');
 
 export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
@@ -33,6 +32,7 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
   isAdmin = false,
 }) => {
   const [query, setQuery] = useState('');
+  const [topPopularTag, setTopPopularTag] = useState<string>('hamster');
   const insets = useSafeAreaInsets();
   // Consistent top spacing from the very top of the full-bleed background image across Web, iOS, and Android
   const topOffset = Math.max(insets.top + 82, 142);
@@ -42,7 +42,7 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
       Keyboard.dismiss();
       onSearch(query.trim());
     } else {
-      onSearch('hamster');
+      onSearch(topPopularTag || 'hamster');
     }
   };
 
@@ -99,22 +99,16 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
               />
             </View>
 
-            {/* Cartoon Pop Tag Badges (Single-line Horizontal Scroll) */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
+            {/* Shared Popular Tags Bar */}
+            <PopularTagsBar
+              limit={20}
+              onPressTag={onSearch}
               style={styles.tagsScroll}
               contentContainerStyle={styles.tagsContainer}
-            >
-              {POPULAR_TAGS.map((tag, idx) => (
-                <CartoonBadge
-                  key={tag}
-                  tag={tag}
-                  index={idx}
-                  onPress={() => onSearch(tag)}
-                />
-              ))}
-            </ScrollView>
+              onLoadedTags={(tags) => {
+                if (tags[0]) setTopPopularTag(tags[0]);
+              }}
+            />
           </ScrollView>
 
           {/* Cartoon 3D Bottom Navigation Bar */}

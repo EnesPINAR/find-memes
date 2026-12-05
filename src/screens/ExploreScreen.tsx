@@ -22,20 +22,22 @@ import {
   CartoonCard,
   CartoonButton,
   CartoonSearchInput,
-  CartoonBadge,
   CartoonCornerGloss,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
+import { PopularTagsBar } from '../components/cartoon/PopularTagsBar';
 import { ExploreMasonryPin } from '../components/explore/ExploreMasonryPin';
 import { ExploreDetailModal } from '../components/explore/ExploreDetailModal';
 import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenModal';
 import { ExploreReportModal } from '../components/explore/ExploreReportModal';
 import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestModal';
+import { AdminQuickModerateModals } from '../components/admin/AdminQuickModerateModals';
 import { MemeItem } from '../types/meme';
 import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
 import { ExploreFeedAdCard } from '../components/ads/ExploreFeedAdCard';
-import { trackMemeDetailOpenAndMaybeShowAd } from '../services/adManager';
+import { trackMemeDetailOpenAndMaybeShowAd, isAdsAvailable } from '../services/adManager';
+import { rankMemesByQuery } from '../utils/fuzzySearch';
 
 interface ExploreScreenProps {
   onBackToHome: () => void;
@@ -46,6 +48,7 @@ interface ExploreScreenProps {
   savedMemeIds?: string[];
   onToggleSaveMeme?: (memeId: string) => void;
   isAdmin?: boolean;
+  onOpenUserProfile?: (username: string) => void;
 }
 
 // Fallback deterministic varied ratios if an item has no aspectRatio yet
@@ -59,6 +62,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   savedMemeIds = [],
   onToggleSaveMeme,
   isAdmin = false,
+  onOpenUserProfile,
 }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -87,6 +91,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [activeMeme, setActiveMeme] = useState<MemeItem | null>(null);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [fullscreenVisible, setFullscreenVisible] = useState(false);
+  const [detailSlideIndex, setDetailSlideIndex] = useState(0);
 
   // Report Modal State
   const [reportModalVisible, setReportModalVisible] = useState(false);
@@ -99,6 +104,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [suggestTagInput, setSuggestTagInput] = useState<string>('');
   const [suggestedTagsList, setSuggestedTagsList] = useState<string[]>([]);
   const [suggestTagError, setSuggestTagError] = useState<string | null>(null);
+
+  // Admin Quick Moderate State
+  const [adminEditTarget, setAdminEditTarget] = useState<MemeItem | null>(null);
+  const [adminDeleteTarget, setAdminDeleteTarget] = useState<MemeItem | null>(null);
 
   // Load live memes from backend database
   const loadLiveMemes = useCallback(async () => {
@@ -167,47 +176,29 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
   }, [memes, measuredRatios]);
 
-  // Unique all tags across memes for quick discovery
-  const allDiscoveryTags = useMemo(() => {
-    const tagSet = new Set<string>();
+  // Fallback tags sorted by frequency from loaded memes (used if popular-tags endpoint is offline)
+  const fallbackTagsByFrequency = useMemo(() => {
+    const counts = new Map<string, number>();
     for (const meme of memes) {
       for (const t of meme.tags || []) {
-        tagSet.add(t);
+        counts.set(t, (counts.get(t) || 0) + 1);
       }
     }
-    return Array.from(tagSet);
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
   }, [memes]);
 
-  // Keep selected tags at the very beginning of the discovery tag bar
-  const orderedDiscoveryTags = useMemo(() => {
-    if (selectedTags.length === 0) return allDiscoveryTags;
-    const remaining = allDiscoveryTags.filter(
-      (t) => !selectedTags.some((sel) => sel.toLowerCase() === t.toLowerCase())
-    );
-    return [...selectedTags, ...remaining];
-  }, [allDiscoveryTags, selectedTags]);
-
-  // Filtered memes according to multi-selected tags and search input
+  // Filtered memes according to multi-selected tags and fuzzy search input
   const filteredMemes = useMemo(() => {
-    const searchTerms = filterQuery
-      .trim()
-      .toLowerCase()
-      .split(/[\s,#]+/)
-      .filter(Boolean);
-
-    const baseFiltered = memes.filter((meme) => {
-      if (searchTerms.length > 0) {
-        const matchesAllTerms = searchTerms.every(
-          (term) =>
-            meme.title.toLowerCase().includes(term) ||
-            meme.tags.some((t) => t.toLowerCase().includes(term)) ||
-            meme.uploaderNickname.toLowerCase().includes(term)
-        );
-        if (!matchesAllTerms) return false;
-      }
-
-      return true;
-    });
+    const cleanQuery = filterQuery.trim();
+    const baseFiltered = cleanQuery
+      ? rankMemesByQuery(memes, cleanQuery, (meme) => ({
+          title: meme.title,
+          tags: meme.tags,
+          uploaderUsername: meme.uploaderNickname,
+        }))
+      : memes;
 
     if (selectedTags.length === 0) {
       return baseFiltered;
@@ -234,52 +225,71 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       .map((item) => item.meme);
   }, [selectedTags, filterQuery, memes]);
 
-  // Calculate Pinterest-style 2-column staggered Masonry chunks (10 memes per chunk + 1 in-feed ad)
+  // Calculate Pinterest-style 2-column staggered Masonry chunks
   const FEED_AD_INTERVAL = 10;
   const masonryChunks = useMemo(() => {
     const colWidth = 170;
+    const adsEnabled = !isAdmin && isAdsAvailable();
     const chunks: {
       leftColumn: { meme: MemeItem; cardHeight: number }[];
       rightColumn: { meme: MemeItem; cardHeight: number }[];
       showAdAfter: boolean;
     }[] = [];
 
-    for (let start = 0; start < filteredMemes.length; start += FEED_AD_INTERVAL) {
-      const slice = filteredMemes.slice(start, start + FEED_AD_INTERVAL);
-      const left: { meme: MemeItem; cardHeight: number }[] = [];
-      const right: { meme: MemeItem; cardHeight: number }[] = [];
-      let leftTotalHeight = 0;
-      let rightTotalHeight = 0;
+    let left: { meme: MemeItem; cardHeight: number }[] = [];
+    let right: { meme: MemeItem; cardHeight: number }[] = [];
+    let leftTotalHeight = 0;
+    let rightTotalHeight = 0;
+    let countInChunk = 0;
 
-      slice.forEach((meme, offsetIdx) => {
-        const idx = start + offsetIdx;
-        const ratio =
-          meme.aspectRatio ||
-          measuredRatios[meme.id] ||
-          FALLBACK_RATIOS[idx % FALLBACK_RATIOS.length];
+    filteredMemes.forEach((meme, idx) => {
+      const ratio =
+        meme.aspectRatio ||
+        measuredRatios[meme.id] ||
+        FALLBACK_RATIOS[idx % FALLBACK_RATIOS.length];
 
-        const rawHeight = Math.round(colWidth / ratio);
-        const cardHeight = Math.max(125, Math.min(265, rawHeight));
-        const totalPinHeight = cardHeight + 28;
+      const rawHeight = Math.round(colWidth / ratio);
+      const cardHeight = Math.max(125, Math.min(265, rawHeight));
+      const totalPinHeight = cardHeight + 40;
 
-        if (leftTotalHeight <= rightTotalHeight) {
-          left.push({ meme, cardHeight });
-          leftTotalHeight += totalPinHeight;
-        } else {
-          right.push({ meme, cardHeight });
-          rightTotalHeight += totalPinHeight;
+      if (leftTotalHeight <= rightTotalHeight) {
+        left.push({ meme, cardHeight });
+        leftTotalHeight += totalPinHeight;
+      } else {
+        right.push({ meme, cardHeight });
+        rightTotalHeight += totalPinHeight;
+      }
+      countInChunk += 1;
+
+      const hasMoreItems = idx < filteredMemes.length - 1;
+      if (adsEnabled && hasMoreItems && countInChunk >= FEED_AD_INTERVAL) {
+        const isBalanced = Math.abs(leftTotalHeight - rightTotalHeight) <= 85;
+        const reachedHardCap = countInChunk >= FEED_AD_INTERVAL + 3;
+        if (isBalanced || reachedHardCap) {
+          chunks.push({
+            leftColumn: left,
+            rightColumn: right,
+            showAdAfter: true,
+          });
+          left = [];
+          right = [];
+          leftTotalHeight = 0;
+          rightTotalHeight = 0;
+          countInChunk = 0;
         }
-      });
+      }
+    });
 
+    if (left.length > 0 || right.length > 0) {
       chunks.push({
         leftColumn: left,
         rightColumn: right,
-        showAdAfter: slice.length === FEED_AD_INTERVAL,
+        showAdAfter: false,
       });
     }
 
     return chunks;
-  }, [filteredMemes, measuredRatios]);
+  }, [filteredMemes, measuredRatios, isAdmin]);
 
   const handleRateMeme = async (memeId: string, newRating: number) => {
     const prevUserRating = userRatingsMap[memeId] ?? 0;
@@ -635,39 +645,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </Pressable>
         </View>
 
-        {/* Multi-Select #Tag Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
+        {/* Multi-Select Popular #Tag Chips (shared component with SearchHomeScreen) */}
+        <PopularTagsBar
+          limit={20}
+          selectedTags={selectedTags}
+          onClearSelected={() => setSelectedTags([])}
+          onPressTag={handleToggleTagFilter}
+          extraTags={fallbackTagsByFrequency}
+          badgeHeight={38}
           style={styles.memeTagsScroll}
           contentContainerStyle={styles.memeTagsContainer}
-        >
-          {selectedTags.length > 0 && (
-            <Pressable
-              onPress={() => setSelectedTags([])}
-              style={styles.activeTagClearChip}
-            >
-              <Text style={styles.activeTagClearText}>
-                Temizle ({selectedTags.length}) ✕
-              </Text>
-            </Pressable>
-          )}
-          {orderedDiscoveryTags.map((tag, idx) => {
-            const isTagSelected = selectedTags.some(
-              (t) => t.toLowerCase() === tag.toLowerCase()
-            );
-            return (
-              <CartoonBadge
-                key={`discover-tag-${tag}`}
-                tag={tag}
-                index={idx}
-                height={38}
-                selected={isTagSelected}
-                onPress={() => handleToggleTagFilter(tag)}
-              />
-            );
-          })}
-        </ScrollView>
+        />
 
         {/* Pinterest Staggered 2-Column Masonry Feed */}
         {isLoading && memes.length === 0 ? (
@@ -805,6 +793,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             prev[memeId] ? prev : { ...prev, [memeId]: ratio }
           )
         }
+        onPressUploader={onOpenUserProfile}
+        initialSlideIndex={detailSlideIndex}
+        onSlideChange={setDetailSlideIndex}
+        isAdmin={isAdmin}
+        onAdminEdit={(m) => setAdminEditTarget(m)}
+        onAdminDelete={(m) => setAdminDeleteTarget(m)}
       />
 
       {/* Full-Screen Meme Lightbox Popup Modal */}
@@ -831,6 +825,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           handleOpenReportModal(m);
         }}
         onShare={handleShareMeme}
+        onPressUploader={onOpenUserProfile}
+        initialSlideIndex={detailSlideIndex}
+        onSlideChange={setDetailSlideIndex}
+        isAdmin={isAdmin}
       />
 
       {/* Report Meme Modal */}
@@ -874,6 +872,31 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
       {/* Cartoon 3D Bottom Navigation Bar with activeTab="explore" */}
       <BottomNavBar activeTab="explore" onTabPress={onTabPress} isAdmin={isAdmin} />
+
+      <AdminQuickModerateModals
+        editTarget={adminEditTarget}
+        deleteTarget={adminDeleteTarget}
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        onCloseEdit={() => setAdminEditTarget(null)}
+        onCloseDelete={() => setAdminDeleteTarget(null)}
+        onMemeUpdated={(memeId, updated) => {
+          setMemes((prev) =>
+            prev.map((m) =>
+              m.id === memeId ? { ...m, title: updated.title, tags: updated.tags } : m
+            )
+          );
+          setActiveMeme((prev) =>
+            prev && prev.id === memeId
+              ? { ...prev, title: updated.title, tags: updated.tags }
+              : prev
+          );
+        }}
+        onMemeDeleted={(memeId) => {
+          setMemes((prev) => prev.filter((m) => m.id !== memeId));
+          setActiveMeme((prev) => (prev && prev.id === memeId ? null : prev));
+        }}
+      />
     </View>
   );
 };
@@ -975,22 +998,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 2,
     paddingVertical: 3,
-  },
-  activeTagClearChip: {
-    height: 38,
-    backgroundColor: CARTOON_COLORS.pastelPink,
-    borderWidth: 2.5,
-    borderColor: '#000000',
-    borderRadius: 19,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-    marginBottom: 4,
-    marginRight: 4,
-  },
-  activeTagClearText: {
-    ...CARTOON_FONTS.extraBold,
-    fontSize: 12.5,
-    color: '#000000',
   },
   masonryContainer: {
     width: '100%',

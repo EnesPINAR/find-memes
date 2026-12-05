@@ -29,6 +29,7 @@ import { AdminDeleteRequestsTab } from '../components/admin/AdminDeleteRequestsT
 import { AdminSuggestedTagsTab } from '../components/admin/AdminSuggestedTagsTab';
 import { AdminReportsTab } from '../components/admin/AdminReportsTab';
 import { AdminFullscreenMediaModal } from '../components/admin/AdminFullscreenMediaModal';
+import { AdminFullscreenMediaPayload } from '../components/admin/AdminMediaThumbnail';
 import { AdminEditMemeModal } from '../components/admin/AdminEditMemeModal';
 import {
   AdminDismissReportModal,
@@ -105,11 +106,8 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
 
   // Fullscreen Viewer State
-  const [fullscreenMedia, setFullscreenMedia] = useState<{
-    url: string;
-    title: string;
-    isVideo?: boolean;
-  } | null>(null);
+  const [fullscreenMedia, setFullscreenMedia] =
+    useState<AdminFullscreenMediaPayload | null>(null);
 
   // Edit Upload Request State (Tab 1)
   const [editingUpload, setEditingUpload] = useState<AdminPendingMeme | null>(null);

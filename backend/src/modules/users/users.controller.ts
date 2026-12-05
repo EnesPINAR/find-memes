@@ -150,6 +150,13 @@ export class UsersController {
     return this.usersService.clearNotifications(userId);
   }
 
+  @Get('public/:username')
+  @ApiOperation({ summary: 'Kullanıcı adına göre herkese açık profil ve memeleri' })
+  @ApiResponse({ status: 200, description: 'Herkese açık profil bilgileri' })
+  async getPublicProfileAlias(@Param('username') username: string) {
+    return this.usersService.getPublicProfile(username);
+  }
+
   @Get(':username')
   @ApiOperation({ summary: 'Kullanıcı adına göre herkese açık profil' })
   @ApiResponse({ status: 200, description: 'Herkese açık profil bilgileri' })

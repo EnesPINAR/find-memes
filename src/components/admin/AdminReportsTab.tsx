@@ -3,13 +3,13 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { CheckCircle2, Clock, MessageSquare, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton, CARTOON_COLORS } from '../cartoon/CartoonUI';
 import { AdminReport } from '../../services/api';
-import { AdminMediaThumbnail } from './AdminMediaThumbnail';
+import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
 import { adminCardStyles, formatAdminDate } from './adminCardStyles';
 
 interface AdminReportsTabProps {
   items: AdminReport[];
   actionInProgressId: string | null;
-  onOpenFullscreen: (media: { url: string; title: string; isVideo: boolean }) => void;
+  onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onEdit: (rep: AdminReport) => void;
   onRemoveMeme: (rep: AdminReport) => void;
   onResolve: (rep: AdminReport) => void;
@@ -49,6 +49,7 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
                 title={rep.meme.title}
                 mediaType={rep.meme.mediaType}
                 thumbnailUrl={rep.meme.thumbnailUrl}
+                mediaItems={(rep.meme as any).mediaItems}
                 onOpenFullscreen={onOpenFullscreen}
               />
 

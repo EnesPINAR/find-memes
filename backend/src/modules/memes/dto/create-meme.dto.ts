@@ -39,6 +39,13 @@ export class CreateMemeDto {
   mediaType?: 'IMAGE' | 'VIDEO';
 
   @ApiPropertyOptional({
+    description: 'Kaydırmalı (çoklu medya) meme için JSON slayt dizisi',
+  })
+  @IsOptional()
+  @IsString()
+  mediaItems?: string;
+
+  @ApiPropertyOptional({
     example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
     description: 'Meme Dedektifi önerisinden ekleniyorsa ilgili öneri ID',
   })

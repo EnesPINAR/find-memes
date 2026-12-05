@@ -51,12 +51,17 @@ model User {
   bio                  String              @default("Her duruma uygun bir meme mutlaka vardır 🎯")
   avatarEmoji          String              @default("🐹")
   avatarBg             String              @default("#FFE600")
+  profileBgPattern     String              @default("sunburst") @map("profile_bg_pattern")
+  profileBgThemeId     String              @default("ocean_blue") @map("profile_bg_theme_id")
   role                 Role                @default(USER)
   adminPermissions     Json?               @map("admin_permissions")
   notificationsEnabled Boolean             @default(true)
   isActive             Boolean             @default(true)
   deletedAt            DateTime?
   refreshTokenHash     String?
+  resetCodeHash        String?             @map("reset_code_hash")
+  resetCodeExpiresAt   DateTime?           @map("reset_code_expires_at")
+  resetCodeAttempts    Int                 @default(0) @map("reset_code_attempts")
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -81,6 +86,7 @@ model Meme {
   mediaUrl       String
   thumbnailUrl   String?
   mediaType      MediaType           @default(IMAGE)
+  mediaItems     Json?               @map("media_items")
   aspectRatio    Float               @default(1.0)
   uploaderId     String
   rating         Float               @default(0.0)

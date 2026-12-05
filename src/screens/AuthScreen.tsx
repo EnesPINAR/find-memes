@@ -36,6 +36,7 @@ import {
   CartoonSegmentedTabItem,
 } from '../components/cartoon/CartoonSegmentedTabs';
 import { ColorfulTitle } from '../components/ColorfulTitle';
+import { ForgotPasswordModal } from '../components/auth/ForgotPasswordModal';
 import { authApi, UserProfile } from '../services/api';
 
 const EMOJI_LIST = ['🐹', '🐱', '🦊', '🐸', '🤖', '😎', '🚀', '🍕', '🦄', '⭐'];
@@ -93,6 +94,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   ];
 
   // Login form states
+  const [forgotModalVisible, setForgotModalVisible] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -248,6 +250,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                 </View>
               </View>
 
+              <Pressable
+                onPress={() => setForgotModalVisible(true)}
+                style={styles.forgotLinkBtn}
+                hitSlop={6}
+              >
+                <Text style={styles.forgotLinkText}>Şifremi Unuttum?</Text>
+              </Pressable>
+
               <View style={styles.submitRow}>
                 {isLoading ? (
                   <View style={styles.loadingWrapper}>
@@ -346,6 +356,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                 </View>
               </View>
 
+              <Pressable
+                onPress={() => setForgotModalVisible(true)}
+                style={styles.forgotLinkBtn}
+                hitSlop={6}
+              >
+                <Text style={styles.forgotLinkText}>Şifremi Unuttum?</Text>
+              </Pressable>
+
               {/* Avatar Seçici - Exact ProfileScreen styling with no clipping */}
               <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Avatarını Seç</Text>
               <ScrollView
@@ -418,6 +436,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
           )}
         </CartoonCard>
       </ScrollView>
+
+      <ForgotPasswordModal
+        visible={forgotModalVisible}
+        initialEmail={identifier.includes('@') ? identifier.trim() : ''}
+        onClose={() => setForgotModalVisible(false)}
+        onSuccess={(resetEmail) => {
+          setIdentifier(resetEmail);
+          setPassword('');
+          setForgotModalVisible(false);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 };
@@ -468,6 +497,17 @@ const styles = StyleSheet.create({
   formCardWrapper: {
     width: '100%',
     marginBottom: 20,
+  },
+  forgotLinkBtn: {
+    alignSelf: 'flex-end',
+    marginTop: 8,
+    paddingVertical: 2,
+  },
+  forgotLinkText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 12.5,
+    color: '#0284C7',
+    textDecorationLine: 'underline',
   },
   formCardInner: {
     padding: 18,

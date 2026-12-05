@@ -31,6 +31,7 @@ import { DetectiveSystemMemePickerModal } from '../components/detective/Detectiv
 import { memeRequestsService } from '../services/memeRequestsService';
 import { MemeRequestItem, MemeSuggestion } from '../types/memeRequest';
 import { UserProfile, getEffectiveAdminPermissions, memesApi, resolveMediaUrl } from '../services/api';
+import { matchesFuzzyText } from '../utils/fuzzySearch';
 
 interface MemeDetectiveScreenProps {
   onBackToHome: () => void;
@@ -177,12 +178,9 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
       if (activeFilter === 'open' && r.status !== 'OPEN') return false;
       if (activeFilter === 'solved' && r.status !== 'SOLVED') return false;
 
-      // Search query
+      // Search query (shared Turkish-aware fuzzy match)
       if (searchQuery.trim().length > 0) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesTitle = r.title.toLowerCase().includes(q);
-        const matchesDesc = r.description.toLowerCase().includes(q);
-        return matchesTitle || matchesDesc;
+        return matchesFuzzyText(`${r.title} ${r.description}`, searchQuery);
       }
       return true;
     });

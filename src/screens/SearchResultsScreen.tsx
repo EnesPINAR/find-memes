@@ -30,6 +30,7 @@ import { SearchAlternativesGrid } from '../components/search/SearchAlternativesG
 import { SearchFullscreenModal } from '../components/search/SearchFullscreenModal';
 import { ExploreReportModal } from '../components/explore/ExploreReportModal';
 import { ExploreTagSuggestModal } from '../components/explore/ExploreTagSuggestModal';
+import { AdminQuickModerateModals } from '../components/admin/AdminQuickModerateModals';
 import { MemeItem } from '../types/meme';
 import { searchMemes } from '../data/mockMemes';
 import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
@@ -53,6 +54,7 @@ interface SearchResultsScreenProps {
   savedMemeIds?: string[];
   onToggleSaveMeme?: (memeId: string) => void;
   isAdmin?: boolean;
+  onOpenUserProfile?: (username: string) => void;
 }
 
 export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
@@ -64,6 +66,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
   savedMemeIds = [],
   onToggleSaveMeme,
   isAdmin = false,
+  onOpenUserProfile,
 }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -78,6 +81,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
     searchData.alternatives
   );
   const [fullscreenVisible, setFullscreenVisible] = useState(false);
+  const [bestMatchSlideIndex, setBestMatchSlideIndex] = useState(0);
 
   // Report Modal State
   const [reportModalVisible, setReportModalVisible] = useState(false);
@@ -90,6 +94,10 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
   const [suggestTagInput, setSuggestTagInput] = useState<string>('');
   const [suggestedTagsList, setSuggestedTagsList] = useState<string[]>([]);
   const [suggestTagError, setSuggestTagError] = useState<string | null>(null);
+
+  // Admin Quick Moderate State
+  const [adminEditTarget, setAdminEditTarget] = useState<MemeItem | null>(null);
+  const [adminDeleteTarget, setAdminDeleteTarget] = useState<MemeItem | null>(null);
 
   const lastExecutedQueryRef = useRef<string>('');
 
@@ -435,6 +443,12 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
           onShare={handleShareMeme}
           onSelectTag={handleSelectTag}
           onOpenTagSuggest={handleOpenTagSuggestModal}
+          onPressUploader={onOpenUserProfile}
+          initialSlideIndex={bestMatchSlideIndex}
+          onSlideChange={setBestMatchSlideIndex}
+          isAdmin={isAdmin}
+          onAdminEdit={() => setAdminEditTarget(currentBest)}
+          onAdminDelete={() => setAdminDeleteTarget(currentBest)}
         />
 
         {/* "Bu değil mi?" Heading + Cartoon "Sen ekle (+)" Button */}
@@ -477,6 +491,10 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
         onToggleSave={() => onToggleSaveMeme && onToggleSaveMeme(currentBest.id)}
         onOpenReport={handleOpenReportModal}
         onShare={handleShareMeme}
+        onPressUploader={onOpenUserProfile}
+        initialSlideIndex={bestMatchSlideIndex}
+        onSlideChange={setBestMatchSlideIndex}
+        isAdmin={isAdmin}
       />
 
       {/* Report Meme Popup Modal */}
@@ -520,6 +538,37 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
 
       {/* Cartoon 3D Bottom Navigation Bar */}
       <BottomNavBar activeTab="search" onTabPress={onTabPress} isAdmin={isAdmin} />
+
+      <AdminQuickModerateModals
+        editTarget={adminEditTarget}
+        deleteTarget={adminDeleteTarget}
+        insetTop={insets.top}
+        insetBottom={insets.bottom}
+        onCloseEdit={() => setAdminEditTarget(null)}
+        onCloseDelete={() => setAdminDeleteTarget(null)}
+        onMemeUpdated={(memeId, updated) => {
+          if (currentBest.id === memeId) {
+            setCurrentBest((prev) => ({
+              ...prev,
+              title: updated.title,
+              tags: updated.tags,
+            }));
+          }
+          setAlternatives((prev) =>
+            prev.map((m) =>
+              m.id === memeId ? { ...m, title: updated.title, tags: updated.tags } : m
+            )
+          );
+        }}
+        onMemeDeleted={(memeId) => {
+          const remaining = alternatives.filter((m) => m.id !== memeId);
+          setAlternatives(remaining);
+          if (currentBest.id === memeId && remaining.length > 0) {
+            setCurrentBest(remaining[0]);
+            setAlternatives(remaining.slice(1));
+          }
+        }}
+      />
     </View>
   );
 };

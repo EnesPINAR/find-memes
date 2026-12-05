@@ -3,13 +3,13 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { CheckCircle2, Clock, MessageSquare, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton } from '../cartoon/CartoonUI';
 import { AdminDeleteRequest } from '../../services/api';
-import { AdminMediaThumbnail } from './AdminMediaThumbnail';
+import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
 import { adminCardStyles, formatAdminDate } from './adminCardStyles';
 
 interface AdminDeleteRequestsTabProps {
   items: AdminDeleteRequest[];
   actionInProgressId: string | null;
-  onOpenFullscreen: (media: { url: string; title: string; isVideo: boolean }) => void;
+  onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onApprove: (req: AdminDeleteRequest) => void;
   onReject: (req: AdminDeleteRequest) => void;
 }
@@ -47,6 +47,7 @@ export const AdminDeleteRequestsTab: React.FC<AdminDeleteRequestsTabProps> = ({
                 title={req.meme.title}
                 mediaType={req.meme.mediaType}
                 thumbnailUrl={req.meme.thumbnailUrl}
+                mediaItems={(req.meme as any).mediaItems}
                 onOpenFullscreen={onOpenFullscreen}
               />
 

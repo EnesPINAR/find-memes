@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { MemesService } from '../memes/memes.service';
 import { MemeStatus } from '@prisma/client';
+import { scoreMemeMatch } from '../../common/utils/fuzzy-search';
 
 export interface SearchResponse {
   query: string;
@@ -57,31 +58,11 @@ export class SearchService {
       };
     }
 
-    // Search active memes matching title, tags, or uploader
-    const matchedMemes = await this.prisma.meme.findMany({
-      where: {
-        status: MemeStatus.ACTIVE,
-        OR: [
-          { title: { contains: cleanQuery, mode: 'insensitive' } },
-          {
-            tags: {
-              some: {
-                tag: {
-                  name: { contains: cleanQuery, mode: 'insensitive' },
-                },
-              },
-            },
-          },
-          {
-            uploader: {
-              OR: [
-                { username: { contains: cleanQuery, mode: 'insensitive' } },
-                { fullName: { contains: cleanQuery, mode: 'insensitive' } },
-              ],
-            },
-          },
-        ],
-      },
+    // Fetch active memes and rank them with Turkish-aware fuzzy search
+    const activeMemes = await this.prisma.meme.findMany({
+      where: { status: MemeStatus.ACTIVE },
+      orderBy: [{ ratingCount: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
       include: {
         tags: { include: { tag: true } },
         uploader: {
@@ -102,42 +83,29 @@ export class SearchService {
       },
     });
 
-    if (matchedMemes.length > 0) {
-      // Relevance scoring
-      const scored = matchedMemes.map((meme) => {
-        const titleLower = meme.title.toLowerCase();
-        let score = 0;
-
-        if (titleLower === cleanQuery) score += 100;
-        else if (titleLower.startsWith(cleanQuery)) score += 50;
-        else if (titleLower.includes(cleanQuery)) score += 30;
-
-        const tagMatches = meme.tags.some(
-          (t) => t.tag.name.toLowerCase() === cleanQuery,
+    const scored = activeMemes
+      .map((meme) => {
+        const matchScore = scoreMemeMatch(
+          {
+            title: meme.title,
+            tags: meme.tags.map((t) => t.tag.name),
+            uploaderUsername: meme.uploader?.username,
+            uploaderFullName: meme.uploader?.fullName,
+          },
+          cleanQuery,
         );
-        if (tagMatches) score += 80;
-        else if (
-          meme.tags.some((t) => t.tag.name.toLowerCase().includes(cleanQuery))
-        ) {
-          score += 25;
-        }
+        if (matchScore <= 0) return null;
 
-        if (
-          meme.uploader.username.toLowerCase().includes(cleanQuery) ||
-          meme.uploader.fullName.toLowerCase().includes(cleanQuery)
-        ) {
-          score += 15;
-        }
-
-        // Add rating and popularity bonus
-        score += meme.rating * 4 + Math.min(meme.ratingCount, 50);
-
+        const popularityBonus =
+          meme.rating * 3 + Math.min(meme.ratingCount, 30) * 0.5;
         return {
           meme,
-          score,
+          score: matchScore + popularityBonus,
         };
-      });
+      })
+      .filter((entry): entry is { meme: (typeof activeMemes)[number]; score: number } => entry !== null);
 
+    if (scored.length > 0) {
       scored.sort((a, b) => b.score - a.score);
 
       const bestMatch = this.memesService.formatMeme(scored[0].meme, currentUserId);

@@ -1,13 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
 import {
   Bookmark,
   Clock,
@@ -27,7 +28,7 @@ import {
   CartoonCard,
   CartoonCornerGloss,
 } from '../cartoon/CartoonUI';
-import { VideoPreviewPlayer } from '../VideoPreviewPlayer';
+import { MemeMediaCarousel } from '../cartoon/MemeMediaCarousel';
 import { MemeItem } from '../../types/meme';
 import { profileModalStyles } from './profileModalStyles';
 
@@ -56,6 +57,8 @@ interface ProfileMemeDetailModalProps {
   onOpenSuggestTag: (meme: MemeItem) => void;
   onOpenReport: (meme: MemeItem) => void;
   onRequestDelete: (meme: MemeItem) => void;
+  onPressUploader?: (username: string) => void;
+  isAdmin?: boolean;
 }
 
 export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
@@ -83,8 +86,18 @@ export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
   onOpenSuggestTag,
   onOpenReport,
   onRequestDelete,
+  onPressUploader,
+  isAdmin = false,
 }) => {
   const uploaderHandle = `@${activeMeme.uploaderNickname.replace(/^@+/, '')}`;
+  const { width: windowWidth } = useWindowDimensions();
+  const effectiveWidth = Platform.OS === 'web' && windowWidth > 500 ? 393 : windowWidth;
+  const detailMediaWidth = Math.min(312, effectiveWidth - 64);
+  const [slideIndex, setSlideIndex] = useState(0);
+
+  useEffect(() => {
+    setSlideIndex(0);
+  }, [activeMeme.id]);
 
   return (
     <>
@@ -105,9 +118,30 @@ export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
               <View style={styles.detailHeaderRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.detailModalTitle}>{activeMeme.title}</Text>
-                  <Text style={styles.detailUploaderSub} numberOfLines={1}>
-                    {uploaderHandle}
-                  </Text>
+                  {onPressUploader && activeMeme.uploaderNickname ? (
+                    <Pressable
+                      onPress={() => {
+                        onCloseDetail();
+                        onPressUploader(activeMeme.uploaderNickname);
+                      }}
+                      hitSlop={6}
+                      style={{ alignSelf: 'flex-start', marginTop: 1 }}
+                    >
+                      <Text
+                        style={[
+                          styles.detailUploaderSub,
+                          { color: '#0284C7', textDecorationLine: 'underline' },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {uploaderHandle}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text style={styles.detailUploaderSub} numberOfLines={1}>
+                      {uploaderHandle}
+                    </Text>
+                  )}
                 </View>
 
                 {isOwnMeme && (
@@ -141,60 +175,39 @@ export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
                 </Pressable>
               </View>
 
-              {/* Meme Media Preview Card */}
-              {isVideo ? (
-                <CartoonCard
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={styles.detailMediaCardInner}
-                >
-                  <VideoPreviewPlayer uri={activeMeme.imageUrl} height={215} />
-                  {(isPendingUpload || isPendingDelete) && (
-                    <View style={styles.pinPendingBadge} pointerEvents="none">
-                      <Clock size={10} color="#000000" strokeWidth={2.8} />
-                      <Text style={styles.pinPendingBadgeText}>
-                        {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
-                      </Text>
-                    </View>
-                  )}
-                  <Pressable
-                    onPress={onOpenFullscreen}
-                    style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
-                  >
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
-                  </Pressable>
-                </CartoonCard>
-              ) : (
-                <CartoonCard
-                  onPress={onOpenFullscreen}
-                  borderRadius={18}
-                  shadowOffset={4}
-                  showGloss={false}
-                  style={styles.detailMediaCardWrap}
-                  contentStyle={styles.detailMediaCardInner}
-                >
-                  <ExpoImage
-                    source={{ uri: activeMeme.imageUrl }}
-                    style={styles.detailMediaImage}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    transition={150}
-                  />
-                  {(isPendingUpload || isPendingDelete) && (
-                    <View style={styles.pinPendingBadge} pointerEvents="none">
-                      <Clock size={10} color="#000000" strokeWidth={2.8} />
-                      <Text style={styles.pinPendingBadgeText}>
-                        {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
-                      </Text>
-                    </View>
-                  )}
-                  <View style={styles.expandHintIcon} pointerEvents="none">
-                    <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+              {/* Meme Media Preview Card (Single or Carousel) */}
+              <CartoonCard
+                borderRadius={18}
+                shadowOffset={4}
+                showGloss={false}
+                style={styles.detailMediaCardWrap}
+                contentStyle={styles.detailMediaCardInner}
+              >
+                <MemeMediaCarousel
+                  meme={activeMeme}
+                  width={detailMediaWidth}
+                  height={215}
+                  paused={!detailVisible}
+                  contentFit="cover"
+                  initialIndex={slideIndex}
+                  onIndexChange={setSlideIndex}
+                  onPressImage={onOpenFullscreen}
+                />
+                {(isPendingUpload || isPendingDelete) && (
+                  <View style={styles.pinPendingBadge} pointerEvents="none">
+                    <Clock size={10} color="#000000" strokeWidth={2.8} />
+                    <Text style={styles.pinPendingBadgeText}>
+                      {isPendingUpload ? 'Onay Bekliyor' : 'Silme Onayı'}
+                    </Text>
                   </View>
-                </CartoonCard>
-              )}
+                )}
+                <Pressable
+                  onPress={onOpenFullscreen}
+                  style={[styles.expandHintIcon, { zIndex: 15, elevation: 15 }]}
+                >
+                  <Maximize2 size={14} color="#FFFFFF" strokeWidth={2.8} />
+                </Pressable>
+              </CartoonCard>
 
               {/* 5-Star Rating + Save & Share Actions */}
               <View style={styles.detailActionsRow}>
@@ -252,15 +265,17 @@ export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
                   />
                 ))}
 
-                <CartoonButton
-                  onPress={() => onOpenSuggestTag(activeMeme)}
-                  bgColor={CARTOON_COLORS.yellow}
-                  icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
-                  borderRadius={14}
-                  shadowSize={2.5}
-                  style={styles.suggestPlusCartoonBtn}
-                  faceStyle={styles.suggestPlusCartoonFace}
-                />
+                {!isPendingUpload && !isAdmin && (
+                  <CartoonButton
+                    onPress={() => onOpenSuggestTag(activeMeme)}
+                    bgColor={CARTOON_COLORS.yellow}
+                    icon={<Plus size={15} color="#000000" strokeWidth={3.2} />}
+                    borderRadius={14}
+                    shadowSize={2.5}
+                    style={styles.suggestPlusCartoonBtn}
+                    faceStyle={styles.suggestPlusCartoonFace}
+                  />
+                )}
               </ScrollView>
             </View>
           </View>
@@ -284,9 +299,30 @@ export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
           >
             <View style={styles.fullscreenTitleBlock}>
               <Text style={styles.fullscreenTitleText}>{activeMeme.title}</Text>
-              <Text style={styles.fullscreenSubText} numberOfLines={1}>
-                {uploaderHandle}
-              </Text>
+              {onPressUploader && activeMeme.uploaderNickname ? (
+                <Pressable
+                  onPress={() => {
+                    onCloseFullscreen();
+                    onPressUploader(activeMeme.uploaderNickname);
+                  }}
+                  hitSlop={6}
+                  style={{ alignSelf: 'flex-start' }}
+                >
+                  <Text
+                    style={[
+                      styles.fullscreenSubText,
+                      { color: '#38BDF8', textDecorationLine: 'underline' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {uploaderHandle}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.fullscreenSubText} numberOfLines={1}>
+                  {uploaderHandle}
+                </Text>
+              )}
               {(isPendingUpload || isPendingDelete) && (
                 <View style={styles.fullscreenPendingBadge}>
                   <Clock size={11} color="#000000" strokeWidth={2.8} />
@@ -303,25 +339,17 @@ export const ProfileMemeDetailModal: React.FC<ProfileMemeDetailModalProps> = ({
             </Pressable>
           </View>
 
-          {isVideo ? (
-            <View style={styles.fullscreenMediaArea}>
-              <View style={styles.fullscreenVideoFrame}>
-                <VideoPreviewPlayer
-                  uri={activeMeme.imageUrl}
-                  height={Math.min(windowHeight * 0.56, 380)}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable style={styles.fullscreenMediaArea} onPress={onCloseFullscreen}>
-              <ExpoImage
-                source={{ uri: activeMeme.imageUrl }}
-                style={[styles.fullscreenImage, { height: windowHeight * 0.68 }]}
-                contentFit="contain"
-                cachePolicy="memory-disk"
-              />
-            </Pressable>
-          )}
+          <View style={styles.fullscreenMediaArea}>
+            <MemeMediaCarousel
+              meme={activeMeme}
+              width={effectiveWidth}
+              height={Math.round(windowHeight * 0.62)}
+              paused={!fullscreenVisible}
+              contentFit="contain"
+              initialIndex={slideIndex}
+              onIndexChange={setSlideIndex}
+            />
+          </View>
 
           <View
             style={[
