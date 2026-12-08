@@ -26,6 +26,7 @@ import {
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { SearchBestMatchCard } from '../components/search/SearchBestMatchCard';
+import { SearchResultsSkeleton } from '../components/cartoon/CartoonSkeleton';
 import { SearchAlternativesGrid } from '../components/search/SearchAlternativesGrid';
 import { SearchFullscreenModal } from '../components/search/SearchFullscreenModal';
 import { ExploreReportModal } from '../components/explore/ExploreReportModal';
@@ -35,6 +36,7 @@ import { MemeItem } from '../types/meme';
 import { searchMemes } from '../data/mockMemes';
 import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
 import { trackMemeDetailOpenAndMaybeShowAd } from '../services/adManager';
+import { getModerationState, subscribeModeration, hideMemeId } from '../services/moderationStore';
 
 function normalizeSearchMeme(m: any): MemeItem {
   return {
@@ -98,15 +100,46 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
   // Admin Quick Moderate State
   const [adminEditTarget, setAdminEditTarget] = useState<MemeItem | null>(null);
   const [adminDeleteTarget, setAdminDeleteTarget] = useState<MemeItem | null>(null);
+  const [isSearching, setIsSearching] = useState<boolean>(Boolean(initialQuery?.trim()));
+  const [moderationState, setModerationState] = useState(getModerationState());
+
+  useEffect(() => {
+    setModerationState(getModerationState());
+    return subscribeModeration(() => {
+      setModerationState(getModerationState());
+    });
+  }, []);
+
+  const isHiddenOrBlocked = useCallback(
+    (m: MemeItem) => {
+      if (moderationState.hiddenMemeIds.includes(m.id)) return true;
+      const author = (m.uploaderNickname || '').trim().toLowerCase();
+      return Boolean(author && moderationState.blockedUsernames.includes(author));
+    },
+    [moderationState],
+  );
+
+  const visibleAlternatives = alternatives.filter((m) => !isHiddenOrBlocked(m));
+  const effectiveBest =
+    isHiddenOrBlocked(currentBest) && visibleAlternatives.length > 0
+      ? visibleAlternatives[0]
+      : currentBest;
 
   const lastExecutedQueryRef = useRef<string>('');
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const bestMatchYRef = useRef<number>(0);
 
   const executeSearch = useCallback(async (q: string) => {
     const cleanQ = q.trim();
-    if (!cleanQ) return;
-    if (lastExecutedQueryRef.current.toLowerCase() === cleanQ.toLowerCase()) {
+    if (!cleanQ) {
+      setIsSearching(false);
       return;
     }
+    if (lastExecutedQueryRef.current.toLowerCase() === cleanQ.toLowerCase()) {
+      setIsSearching(false);
+      return;
+    }
+    setIsSearching(true);
     try {
       const data = await memesApi.search(cleanQ);
       if (data && data.bestMatch) {
@@ -126,6 +159,8 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
       }
     } catch {
       // fallback
+    } finally {
+      setIsSearching(false);
     }
     lastExecutedQueryRef.current = cleanQ;
     const fallback = searchMemes(cleanQ);
@@ -153,10 +188,15 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
   const handleSelectAlternative = (item: MemeItem, index: number) => {
     const oldBest = currentBest;
     setCurrentBest(item);
+    setBestMatchSlideIndex(0);
     setAlternatives((prev) => {
       const updated = [...prev];
       updated[index] = oldBest;
       return updated;
+    });
+    scrollViewRef.current?.scrollTo({
+      y: Math.max(0, bestMatchYRef.current - 8),
+      animated: true,
     });
   };
 
@@ -179,8 +219,14 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
 
     try {
       await reportsApi.create(currentBest.id, selectedReason, reportDescription.trim());
+      await hideMemeId(
+        currentBest.id,
+        currentBest.title,
+        currentBest.thumbnailUrl || currentBest.imageUrl,
+        currentBest.mediaType === 'video' ? 'video' : 'image'
+      );
       setReportModalVisible(false);
-      const msg = `"${currentBest.title}" başlıklı meme "${selectedReason}" sebebiyle incelenmek üzere bildirildi. Teşekkürler! 🚩`;
+      const msg = `"${currentBest.title}" başlıklı meme "${selectedReason}" sebebiyle bildirildi, akışınızdan kaldırıldı ve 24 saat içinde incelenecektir. 🛡️`;
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         setTimeout(() => window.alert(msg), 150);
       } else {
@@ -325,17 +371,13 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
 
   const handleSelectTag = (tag: string) => {
     setQuery(tag);
-    const results = searchMemes(tag);
-    setSearchData(results);
-    setCurrentBest(results.bestMatch);
-    setAlternatives(results.alternatives);
+    executeSearch(tag);
   };
-
-  const uploaderHandle = `@${currentBest.uploaderNickname || 'anonim'}`;
 
   return (
     <View style={[styles.safeArea, { paddingTop: topInset }]}>
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -423,62 +465,83 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
           </CartoonCard>
         )}
 
-        {/* Best Match Card + Rating + Actions + Tags */}
-        <SearchBestMatchCard
-          meme={currentBest}
-          uploaderHandle={uploaderHandle}
-          isSaved={savedMemeIds.includes(currentBest.id)}
-          isPaused={fullscreenVisible}
-          onOpenFullscreen={() => {
-            setFullscreenVisible(true);
-            trackMemeDetailOpenAndMaybeShowAd();
-          }}
-          onOpenReport={handleOpenReportModal}
-          onRate={(score) => {
-            memesApi
-              .rateMeme(currentBest.id, score)
-              .catch((err) => console.warn('Search rate error:', err));
-          }}
-          onToggleSave={() => onToggleSaveMeme && onToggleSaveMeme(currentBest.id)}
-          onShare={handleShareMeme}
-          onSelectTag={handleSelectTag}
-          onOpenTagSuggest={handleOpenTagSuggestModal}
-          onPressUploader={onOpenUserProfile}
-          initialSlideIndex={bestMatchSlideIndex}
-          onSlideChange={setBestMatchSlideIndex}
-          isAdmin={isAdmin}
-          onAdminEdit={() => setAdminEditTarget(currentBest)}
-          onAdminDelete={() => setAdminDeleteTarget(currentBest)}
-        />
+        {isSearching ? (
+          <SearchResultsSkeleton />
+        ) : (
+          <>
+            <View
+              style={{ width: '100%', alignItems: 'center' }}
+              onLayout={(e) => {
+                bestMatchYRef.current = e.nativeEvent.layout.y;
+              }}
+            >
+              {/* Best Match Card + Rating + Actions + Tags */}
+            {!isHiddenOrBlocked(effectiveBest) ? (
+              <SearchBestMatchCard
+                meme={effectiveBest}
+                uploaderHandle={`@${effectiveBest.uploaderNickname || 'anonim'}`}
+                isSaved={savedMemeIds.includes(effectiveBest.id)}
+                isPaused={fullscreenVisible}
+                onOpenFullscreen={() => {
+                  setFullscreenVisible(true);
+                  trackMemeDetailOpenAndMaybeShowAd();
+                }}
+                onOpenReport={handleOpenReportModal}
+                onRate={(score) => {
+                  memesApi
+                    .rateMeme(effectiveBest.id, score)
+                    .catch((err) => console.warn('Search rate error:', err));
+                }}
+                onToggleSave={() => onToggleSaveMeme && onToggleSaveMeme(effectiveBest.id)}
+                onShare={handleShareMeme}
+                onSelectTag={handleSelectTag}
+                onOpenTagSuggest={handleOpenTagSuggestModal}
+                onPressUploader={onOpenUserProfile}
+                initialSlideIndex={bestMatchSlideIndex}
+                onSlideChange={setBestMatchSlideIndex}
+                isAdmin={isAdmin}
+                onAdminEdit={() => setAdminEditTarget(effectiveBest)}
+                onAdminDelete={() => setAdminDeleteTarget(effectiveBest)}
+              />
+            ) : (
+              <View style={{ padding: 20, alignItems: 'center' }}>
+                <Text style={{ ...CARTOON_FONTS.bold, color: '#64748B', textAlign: 'center' }}>
+                  Bu arama sonucu gizlediğiniz veya engellediğiniz içerikler nedeniyle filtrelendi.
+                </Text>
+              </View>
+            )}
+            </View>
 
-        {/* "Bu değil mi?" Heading + Cartoon "Sen ekle (+)" Button */}
-        <View style={styles.actionRow}>
-          <View>
-            <Text style={styles.questionText}>Bu değil mi?</Text>
-            <RoughCornerAccent width={95} height={10} color="#000000" />
-          </View>
+            {/* "Bu değil mi?" Heading + Cartoon "Sen ekle (+)" Button */}
+            <View style={styles.actionRow}>
+              <View>
+                <Text style={styles.questionText}>Bu değil mi?</Text>
+                <RoughCornerAccent width={95} height={10} color="#000000" />
+              </View>
 
-          <ExpoUIButton
-            label="Sen ekle"
-            onPress={() => onOpenAddMeme(query)}
-            bgColor={CARTOON_COLORS.yellow}
-          />
-        </View>
+              <ExpoUIButton
+                label="Sen ekle"
+                onPress={() => onOpenAddMeme(query)}
+                bgColor={CARTOON_COLORS.yellow}
+              />
+            </View>
 
-        {/* 2-Column Pinterest Masonry Grid of Alternative Memes */}
-        <SearchAlternativesGrid
-          alternatives={alternatives}
-          windowWidth={windowWidth}
-          onSelectAlternative={handleSelectAlternative}
-        />
+            {/* 2-Column Pinterest Masonry Grid of Alternative Memes */}
+            <SearchAlternativesGrid
+              alternatives={visibleAlternatives}
+              windowWidth={windowWidth}
+              onSelectAlternative={handleSelectAlternative}
+            />
+          </>
+        )}
       </ScrollView>
 
       {/* Full-Screen Meme Lightbox Popup Modal */}
       <SearchFullscreenModal
         visible={fullscreenVisible}
-        meme={currentBest}
-        uploaderHandle={uploaderHandle}
-        isSaved={savedMemeIds.includes(currentBest.id)}
+        meme={effectiveBest}
+        uploaderHandle={`@${effectiveBest.uploaderNickname || 'anonim'}`}
+        isSaved={savedMemeIds.includes(effectiveBest.id)}
         insetTop={insets.top}
         insetBottom={insets.bottom}
         windowHeight={windowHeight}

@@ -180,6 +180,14 @@ export class AdminController {
     return this.adminService.removeReportedMeme(id);
   }
 
+  @Post('reports/:id/ban-user')
+  @RequireAdminPermission('manageReports')
+  @ApiOperation({ summary: 'Şikayet edilen memenin yükleyicisini yasakla ve memeyi kaldır' })
+  @ApiResponse({ status: 200, description: 'Kullanıcı yasaklandı ve içerik kaldırıldı' })
+  async banReportedUser(@Param('id', ParseUUIDPipe) id: string) {
+    return this.adminService.banReportedUser(id);
+  }
+
   // ==================== EDIT MEME ====================
 
   @Patch('memes/:id')

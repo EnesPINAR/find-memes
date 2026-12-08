@@ -5,21 +5,30 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
+  Modal,
   Alert,
   Share,
   Platform,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Image as ImageIcon } from 'lucide-react-native';
+import { ArrowLeft, Ban, Image as ImageIcon, MoreVertical, UserCheck, X } from 'lucide-react-native';
 import {
+  blockUsername,
+  getModerationState,
+  hideMemeId,
+  subscribeModeration,
+  unblockUsername,
+} from '../services/moderationStore';
+import {
+  CartoonButton,
   CartoonCard,
   CartoonCornerGloss,
   CARTOON_COLORS,
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { MemeMasonryCard } from '../components/cartoon/MemeMasonryCard';
+import { ProfileHeroSkeleton } from '../components/cartoon/CartoonSkeleton';
 import {
   CartoonSegmentedTabs,
   CartoonSegmentedTabItem,
@@ -111,6 +120,17 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
   const [fullscreenVisible, setFullscreenVisible] = useState(false);
   const [detailSlideIndex, setDetailSlideIndex] = useState(0);
   const [userRatings, setUserRatings] = useState<Record<string, number>>({});
+  const [blockedUsers, setBlockedUsers] = useState<string[]>(
+    getModerationState().blockedUsernames
+  );
+  const [profileMenuVisible, setProfileMenuVisible] = useState(false);
+
+  useEffect(() => {
+    setBlockedUsers(getModerationState().blockedUsernames);
+    return subscribeModeration(() => {
+      setBlockedUsers(getModerationState().blockedUsernames);
+    });
+  }, []);
 
   // Report modal state
   const [reportVisible, setReportVisible] = useState(false);
@@ -273,9 +293,19 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
         selectedReportReason,
         reportDetails.trim() || undefined
       );
+      await hideMemeId(
+        reportTargetMeme.id,
+        reportTargetMeme.title,
+        reportTargetMeme.thumbnailUrl || reportTargetMeme.imageUrl,
+        reportTargetMeme.mediaType === 'video' ? 'video' : 'image'
+      );
       setReportVisible(false);
+      setDetailVisible(false);
       setReportDetails('');
-      Alert.alert('Teşekkürler 🛡️', 'Şikayetiniz moderatör ekibine iletildi.');
+      Alert.alert(
+        'Teşekkürler 🛡️',
+        'Şikayetiniz alındı, içerik akışınızdan kaldırıldı ve 24 saat içinde incelenecektir.'
+      );
     } catch (err: any) {
       setReportError(err?.message || 'Şikayet gönderilemedi.');
     } finally {
@@ -359,14 +389,28 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
           </Text>
         </View>
 
-        <View style={styles.headerRightSpacer} />
+        {!isAdmin && cleanUsername ? (
+          <Pressable
+            onPress={() => setProfileMenuVisible(true)}
+            style={styles.menuBtn}
+            hitSlop={8}
+            accessibilityLabel="Profil Seçenekleri"
+          >
+            <CartoonCornerGloss size="sm" top={2.5} left={3} />
+            <MoreVertical size={20} color="#000000" strokeWidth={2.8} />
+          </Pressable>
+        ) : (
+          <View style={styles.headerRightSpacer} />
+        )}
       </View>
 
       {isLoading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={CARTOON_COLORS.yellow} />
-          <Text style={styles.loadingText}>Profil yükleniyor...</Text>
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <ProfileHeroSkeleton />
+        </ScrollView>
       ) : errorText ? (
         <View style={styles.centerBox}>
           <CartoonCard
@@ -421,16 +465,17 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
             {profile?.bio ? (
               <Text style={styles.bioText}>{profile.bio}</Text>
             ) : null}
-          </CartoonCard>
 
-          {/* Segmented Tabs: Eklenen / Yıldızlanan / Kaydedilen */}
-          <View style={styles.tabsWrap}>
-            <CartoonSegmentedTabs
-              tabs={tabItems}
-              activeKey={activeTab}
-              onChange={setActiveTab}
-            />
-          </View>
+            {/* Segmented Tabs: Eklenen / Yıldızlanan / Kaydedilen */}
+            <View style={styles.tabsWrap}>
+              <CartoonSegmentedTabs
+                tabs={tabItems}
+                activeKey={activeTab}
+                onChange={setActiveTab}
+                containerStyle={{ marginBottom: 0 }}
+              />
+            </View>
+          </CartoonCard>
 
           {activeMemes.length === 0 ? (
             <View style={styles.emptyMemesBox}>
@@ -623,6 +668,98 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
           setActiveMeme((prev) => (prev && prev.id === memeId ? null : prev));
         }}
       />
+
+      <Modal
+        visible={profileMenuVisible}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setProfileMenuVisible(false)}
+      >
+        <View style={styles.menuBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setProfileMenuVisible(false)}
+          />
+          <View style={styles.menuShell}>
+            <CartoonCard
+              borderRadius={22}
+              shadowOffset={5}
+              bgColor="#FFFFFF"
+              showGloss={false}
+              contentStyle={styles.menuCardInner}
+            >
+              <View style={styles.menuHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuTitle}>Seçenekler</Text>
+                  <Text style={styles.menuSubtitle} numberOfLines={1}>
+                    @{cleanUsername}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setProfileMenuVisible(false)}
+                  style={styles.menuCloseBtn}
+                  hitSlop={8}
+                >
+                  <X size={17} color="#000000" strokeWidth={2.8} />
+                </Pressable>
+              </View>
+
+              {blockedUsers.includes(cleanUsername.toLowerCase()) ? (
+                <CartoonButton
+                  label="Engeli Kaldır"
+                  onPress={() => {
+                    unblockUsername(cleanUsername, true);
+                    setProfileMenuVisible(false);
+                  }}
+                  bgColor={CARTOON_COLORS.green}
+                  textColor="#000000"
+                  icon={<UserCheck size={16} color="#000000" strokeWidth={2.6} />}
+                  borderRadius={14}
+                  shadowSize={2.5}
+                  style={{ width: '100%', alignSelf: 'stretch' }}
+                  faceStyle={{ width: '100%', paddingVertical: 10, paddingHorizontal: 12, justifyContent: 'flex-start' }}
+                  textStyle={{ fontSize: 13.5 }}
+                />
+              ) : (
+                <CartoonButton
+                  label={`Kullanıcıyı Engelle (@${cleanUsername})`}
+                  onPress={() => {
+                    setProfileMenuVisible(false);
+                    const msg = `@${cleanUsername} kullanıcısını engellemek istiyor musunuz? Tüm gönderileri akışınızdan kaldırılacak.`;
+                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                      if (window.confirm(msg)) {
+                        blockUsername(cleanUsername, true);
+                        onBack();
+                      }
+                    } else {
+                      Alert.alert('Kullanıcıyı Engelle', msg, [
+                        { text: 'Vazgeç', style: 'cancel' },
+                        {
+                          text: 'Engelle',
+                          style: 'destructive',
+                          onPress: () => {
+                            blockUsername(cleanUsername, true);
+                            onBack();
+                          },
+                        },
+                      ]);
+                    }
+                  }}
+                  bgColor="#EF4444"
+                  textColor="#FFFFFF"
+                  icon={<Ban size={16} color="#FFFFFF" strokeWidth={2.6} />}
+                  borderRadius={14}
+                  shadowSize={2.5}
+                  style={{ width: '100%', alignSelf: 'stretch' }}
+                  faceStyle={{ width: '100%', paddingVertical: 10, paddingHorizontal: 12, justifyContent: 'flex-start' }}
+                  textStyle={{ fontSize: 13.5 }}
+                />
+              )}
+            </CartoonCard>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -772,7 +909,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   tabsWrap: {
-    marginBottom: 14,
+    marginTop: 12,
   },
   emptyMemesBox: {
     backgroundColor: 'rgba(255, 255, 255, 0.94)',
@@ -795,5 +932,59 @@ const styles = StyleSheet.create({
   },
   masonryCol: {
     flexDirection: 'column',
+  },
+  menuBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+  },
+  menuShell: {
+    width: '100%',
+    maxWidth: 340,
+  },
+  menuCardInner: {
+    padding: 15,
+  },
+  menuHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  menuTitle: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 16,
+    color: '#000000',
+  },
+  menuSubtitle: {
+    ...CARTOON_FONTS.semiBold,
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  menuCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 2,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

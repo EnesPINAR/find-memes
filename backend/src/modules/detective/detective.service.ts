@@ -14,6 +14,7 @@ function normalizeMediaKey(url?: string | null): string {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CreateDetectiveRequestDto } from './dto/create-detective-request.dto';
 import { CreateDetectiveSuggestionDto } from './dto/create-detective-suggestion.dto';
+import { assertCleanContent } from '../../common/utils/content-filter';
 
 function formatRelativeTimeTr(date: Date): string {
   const diffMs = Math.max(0, Date.now() - date.getTime());
@@ -177,6 +178,8 @@ export class DetectiveService {
   }
 
   async createRequest(userId: string, dto: CreateDetectiveRequestDto) {
+    assertCleanContent([dto.title, dto.description]);
+
     const created = await this.prisma.detectiveRequest.create({
       data: {
         userId,
@@ -194,6 +197,8 @@ export class DetectiveService {
     userId: string,
     dto: CreateDetectiveSuggestionDto,
   ) {
+    assertCleanContent([dto.memeTitle, dto.comment]);
+
     const request = await this.prisma.detectiveRequest.findUnique({
       where: { id: requestId },
     });

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -163,12 +163,22 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
-  const videoSource = {
-    uri,
-    headers: {
-      'bypass-tunnel-reminder': 'true',
-    },
-  };
+  const isLocalFile = !/^https?:\/\//i.test(uri);
+  const friendlyFallbackError = isLocalFile
+    ? 'Video önizlemesi bu cihazda açılamadı, ancak videoyu sorunsuz yükleyebilirsin.'
+    : 'Video oynatılamadı. Lütfen tekrar dene.';
+
+  const videoSource = useMemo(() => {
+    if (/^https?:\/\//i.test(uri)) {
+      return {
+        uri,
+        headers: {
+          'bypass-tunnel-reminder': 'true',
+        },
+      };
+    }
+    return uri;
+  }, [uri]);
 
   const player = useVideoPlayer(videoSource, (p) => {
     p.loop = true;
@@ -193,7 +203,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
     const statusSub = player.addListener('statusChange', (event) => {
       setIsBuffering(event.status === 'loading');
       if (event.status === 'error') {
-        setErrorMsg(event.error?.message || 'Video oynatılamadı.');
+        setErrorMsg(friendlyFallbackError);
         setIsPlaying(false);
       } else if (event.status === 'readyToPlay') {
         setErrorMsg(null);
@@ -233,8 +243,8 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       setHasStarted(true);
       player.play();
       setIsPlaying(true);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Video oynatılamadı.');
+    } catch {
+      setErrorMsg(friendlyFallbackError);
     }
   };
 
@@ -246,9 +256,9 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       player.replace(videoSource);
       player.play();
       setIsPlaying(true);
-    } catch (err: any) {
+    } catch {
       setIsBuffering(false);
-      setErrorMsg(err?.message || 'Video oynatılamadı.');
+      setErrorMsg(friendlyFallbackError);
     }
   };
 
@@ -257,7 +267,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       <VideoView
         style={styles.video}
         player={player}
-        surfaceType="textureView"
+        surfaceType={Platform.OS === 'android' ? 'surfaceView' : 'textureView'}
         nativeControls
         contentFit="contain"
       />

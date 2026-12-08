@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,18 @@ import {
   Modal,
   StyleSheet,
 } from 'react-native';
-import { Bookmark, Flag, Maximize2, Pencil, Plus, Share2, Trash2, X } from 'lucide-react-native';
+import {
+  Bookmark,
+  Maximize2,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react-native';
+import { MemeSafetyMenu } from '../safety/MemeSafetyMenu';
+import { blockUsername, hideMemeId } from '../../services/moderationStore';
 import {
   CartoonCard,
   CartoonButton,
@@ -76,6 +87,14 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
   onAdminEdit,
   onAdminDelete,
 }) => {
+  const [safetyMenuVisible, setSafetyMenuVisible] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setSafetyMenuVisible(false);
+    }
+  }, [visible, meme?.id]);
+
   return (
     <Modal
       visible={visible}
@@ -159,14 +178,15 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
                   </Pressable>
                 ) : (
                   <Pressable
-                    onPress={() => onOpenReport(meme)}
+                    onPress={() => setSafetyMenuVisible(true)}
                     style={[
                       styles.detailRandomMiniBtn,
-                      { backgroundColor: '#EF4444' },
+                      { backgroundColor: '#F1F5F9' },
                     ]}
+                    accessibilityLabel="Seçenekler"
                   >
                     <CartoonCornerGloss size="xs" top={2} left={2} />
-                    <Flag size={15} color="#FFFFFF" strokeWidth={2.8} />
+                    <MoreVertical size={16} color="#000000" strokeWidth={2.8} />
                   </Pressable>
                 )}
 
@@ -288,6 +308,29 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
             </View>
           )}
         </View>
+        {meme && !isAdmin ? (
+          <MemeSafetyMenu
+            visible={safetyMenuVisible}
+            title={meme.title}
+            uploaderUsername={meme.uploaderNickname}
+            useNativeModal={false}
+            onClose={() => setSafetyMenuVisible(false)}
+            onReport={() => onOpenReport(meme)}
+            onHide={() => {
+              hideMemeId(
+                meme.id,
+                meme.title,
+                meme.thumbnailUrl || meme.imageUrl,
+                meme.mediaType === 'video' ? 'video' : 'image'
+              );
+              onClose();
+            }}
+            onBlockUser={() => {
+              blockUsername(meme.uploaderNickname, true);
+              onClose();
+            }}
+          />
+        ) : null}
       </View>
     </Modal>
   );

@@ -150,6 +150,36 @@ export class UsersController {
     return this.usersService.clearNotifications(userId);
   }
 
+  @Get('me/blocked')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Engellenen kullanıcıları listele' })
+  async getBlockedUsers(@CurrentUser('id') userId: string) {
+    return this.usersService.getBlockedUsers(userId);
+  }
+
+  @Post('block/:username')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Kullanıcıyı engelle' })
+  async blockUser(
+    @CurrentUser('id') userId: string,
+    @Param('username') username: string,
+  ) {
+    return this.usersService.blockUser(userId, username);
+  }
+
+  @Delete('block/:username')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Kullanıcı engelini kaldır' })
+  async unblockUser(
+    @CurrentUser('id') userId: string,
+    @Param('username') username: string,
+  ) {
+    return this.usersService.unblockUser(userId, username);
+  }
+
   @Get('public/:username')
   @ApiOperation({ summary: 'Kullanıcı adına göre herkese açık profil ve memeleri' })
   @ApiResponse({ status: 200, description: 'Herkese açık profil bilgileri' })

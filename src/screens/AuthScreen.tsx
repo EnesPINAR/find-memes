@@ -37,6 +37,8 @@ import {
 } from '../components/cartoon/CartoonSegmentedTabs';
 import { ColorfulTitle } from '../components/ColorfulTitle';
 import { ForgotPasswordModal } from '../components/auth/ForgotPasswordModal';
+import { EulaAndSafetyModal } from '../components/safety/EulaAndSafetyModal';
+import { acceptEula } from '../services/moderationStore';
 import { authApi, UserProfile } from '../services/api';
 
 const EMOJI_LIST = ['🐹', '🐱', '🦊', '🐸', '🤖', '😎', '🚀', '🍕', '🦄', '⭐'];
@@ -60,6 +62,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
   const [activeTab, setActiveTab] = useState<AuthTab>('login');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pageScrollEnabled, setPageScrollEnabled] = useState(true);
+  const [acceptedEula, setAcceptedEula] = useState(false);
+  const [eulaModalVisible, setEulaModalVisible] = useState(false);
 
   const switchTab = useCallback((nextTab: AuthTab) => {
     setActiveTab(nextTab);
@@ -140,6 +144,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
       return;
     }
 
+    if (!acceptedEula) {
+      setErrorMessage('Kayıt olmak için 18+ Kullanım Koşulları (EULA) onayını vermelisiniz.');
+      return;
+    }
+
     setErrorMessage(null);
     setIsLoading(true);
 
@@ -152,6 +161,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
         avatarEmoji: selectedEmoji,
         avatarBg: selectedBg,
       });
+      await acceptEula();
       onAuthSuccess(res.user);
     } catch (err: any) {
       setErrorMessage(err.message || 'Kayıt işlemi başarısız oldu.');
@@ -414,6 +424,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                 })}
               </View>
 
+              <View style={styles.eulaRow}>
+                <Pressable
+                  onPress={() => setAcceptedEula((prev) => !prev)}
+                  style={[
+                    styles.eulaCheckbox,
+                    acceptedEula && { backgroundColor: CARTOON_COLORS.green },
+                  ]}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: acceptedEula }}
+                >
+                  {acceptedEula ? (
+                    <Check size={14} color="#000000" strokeWidth={3.2} />
+                  ) : null}
+                </Pressable>
+                <Text style={styles.eulaText}>
+                  18+ yaşındayım;{' '}
+                  <Text
+                    style={styles.eulaLinkText}
+                    onPress={() => setEulaModalVisible(true)}
+                  >
+                    Kullanım Koşulları (EULA) ve Sıfır Tolerans Politikası
+                  </Text>
+                  nı kabul ediyorum.
+                </Text>
+              </View>
+
               <View style={styles.submitRow}>
                 {isLoading ? (
                   <View style={styles.loadingWrapper}>
@@ -446,6 +482,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
           setPassword('');
           setForgotModalVisible(false);
         }}
+      />
+
+      <EulaAndSafetyModal
+        visible={eulaModalVisible}
+        mode="info"
+        onClose={() => setEulaModalVisible(false)}
       />
     </KeyboardAvoidingView>
   );
@@ -565,6 +607,36 @@ const styles = StyleSheet.create({
   submitRow: {
     marginTop: 20,
     width: '100%',
+  },
+  eulaRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 14,
+    paddingHorizontal: 2,
+  },
+  eulaCheckbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2.5,
+    borderColor: '#000000',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  eulaText: {
+    flex: 1,
+    ...CARTOON_FONTS.semiBold,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: '#1E293B',
+  },
+  eulaLinkText: {
+    ...CARTOON_FONTS.extraBold,
+    color: '#0369A1',
+    textDecorationLine: 'underline',
   },
   fullWidthButton: {
     width: '100%',

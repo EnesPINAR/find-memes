@@ -553,6 +553,71 @@ export class AdminService {
     };
   }
 
+  async banReportedUser(reportId: string) {
+    const report = await this.prisma.report.findUnique({
+      where: { id: reportId },
+      include: {
+        meme: {
+          include: {
+            uploader: {
+              select: { id: true, role: true, username: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!report) {
+      throw new NotFoundException('Şikayet bulunamadı');
+    }
+
+    const uploader = report.meme?.uploader;
+    if (uploader && (uploader.role === Role.ADMIN || uploader.role === Role.CEO)) {
+      throw new ForbiddenException('Yönetici hesapları bu işlemle yasaklanamaz');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (uploader?.id) {
+        await tx.user.update({
+          where: { id: uploader.id },
+          data: {
+            isActive: false,
+            refreshTokenHash: null,
+          },
+        });
+      }
+
+      if (report.memeId) {
+        await tx.meme.update({
+          where: { id: report.memeId },
+          data: { status: MemeStatus.DELETED },
+        });
+      }
+
+      const updatedDescription = `${report.description ? report.description + ' | ' : ''}[Aksiyon: Kullanıcı yasaklandı ve meme yayından kaldırıldı]`;
+      await tx.report.update({
+        where: { id: reportId },
+        data: {
+          status: ReportStatus.RESOLVED,
+          description: updatedDescription,
+        },
+      });
+
+      await tx.report.updateMany({
+        where: {
+          memeId: report.memeId,
+          status: ReportStatus.PENDING,
+          id: { not: reportId },
+        },
+        data: { status: ReportStatus.RESOLVED },
+      });
+    });
+
+    return {
+      message: 'Kullanıcı yasaklandı ve şikayet edilen içerik yayından kaldırıldı.',
+    };
+  }
+
   // ==================== EDIT & DELETE MEME (ADMIN) ====================
 
   async updateMeme(

@@ -565,6 +565,33 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     );
   };
 
+  const handleBanReportedUser = (rep: AdminReport) => {
+    Alert.alert(
+      'Kullanıcıyı Yasakla',
+      `"${rep.meme.title}" gönderisinin sahibi yasaklanacak ve içerik kalıcı olarak yayından kaldırılacak. Onaylıyor musunuz?`,
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Yasakla ve Sil',
+          style: 'destructive',
+          onPress: async () => {
+            setActionInProgressId(rep.id);
+            try {
+              await adminApi.banReportedUser(rep.id);
+              setReports((prev) => prev.filter((item) => item.meme.id !== rep.meme.id));
+              Alert.alert('Yasaklandı 🚫', 'Kullanıcı hesabı kapatıldı ve içerik kaldırıldı.');
+              loadAdminData();
+            } catch (err: any) {
+              Alert.alert('Hata', err.message || 'Kullanıcı yasaklanamadı.');
+            } finally {
+              setActionInProgressId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleResolveReport = async (rep: AdminReport) => {
     Alert.alert(
       'Raporu Kapat',
@@ -782,6 +809,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             onOpenFullscreen={setFullscreenMedia}
             onEdit={handleOpenEditReport}
             onRemoveMeme={handleRemoveReportedMeme}
+            onBanUser={handleBanReportedUser}
             onResolve={handleResolveReport}
             onDismiss={handleOpenDismissModal}
           />

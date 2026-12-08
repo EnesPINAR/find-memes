@@ -42,6 +42,14 @@ import {
 } from './src/services/api';
 import { memeRequestsService } from './src/services/memeRequestsService';
 import { initializeAds, setAdsDisabledForUser } from './src/services/adManager';
+import { EulaAndSafetyModal } from './src/components/safety/EulaAndSafetyModal';
+import {
+  initModerationStore,
+  getModerationState,
+  subscribeModeration,
+  acceptEula,
+  syncBlockedUsersFromBackend,
+} from './src/services/moderationStore';
 
 enableScreens(true);
 
@@ -105,6 +113,25 @@ export default function App() {
 
   // Preload local device assets (cached directly on device)
   const [assetsLoaded, setAssetsLoaded] = useState(false);
+  const [moderationReady, setModerationReady] = useState(false);
+  const [eulaAccepted, setEulaAccepted] = useState(getModerationState().eulaAccepted);
+
+  useEffect(() => {
+    let mounted = true;
+    initModerationStore().then((state) => {
+      if (mounted) {
+        setEulaAccepted(state.eulaAccepted);
+        setModerationReady(true);
+      }
+    });
+    const unsub = subscribeModeration(() => {
+      setEulaAccepted(getModerationState().eulaAccepted);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     async function preloadAssets() {
@@ -131,7 +158,10 @@ export default function App() {
 
   useEffect(() => {
     setAdsDisabledForUser(isAdminOrCeo(currentUser?.role));
-  }, [currentUser?.role]);
+    if (currentUser?.id) {
+      syncBlockedUsersFromBackend();
+    }
+  }, [currentUser?.id, currentUser?.role]);
 
   const loadSavedMemeIds = async () => {
     try {
@@ -542,6 +572,13 @@ export default function App() {
             </Stack.Screen>
           </Stack.Navigator>
         </NavigationContainer>
+        <EulaAndSafetyModal
+          visible={moderationReady && !eulaAccepted}
+          mode="gate"
+          onAccept={() => {
+            acceptEula();
+          }}
+        />
       </IOSContainer>
     </SafeAreaProvider>
   );

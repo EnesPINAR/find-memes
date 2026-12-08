@@ -27,6 +27,7 @@ import {
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { PopularTagsBar } from '../components/cartoon/PopularTagsBar';
+import { MasonrySkeletonGrid } from '../components/cartoon/CartoonSkeleton';
 import { ExploreMasonryPin } from '../components/explore/ExploreMasonryPin';
 import { ExploreDetailModal } from '../components/explore/ExploreDetailModal';
 import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenModal';
@@ -38,6 +39,7 @@ import { memesApi, reportsApi, resolveMediaUrl } from '../services/api';
 import { ExploreFeedAdCard } from '../components/ads/ExploreFeedAdCard';
 import { trackMemeDetailOpenAndMaybeShowAd, isAdsAvailable } from '../services/adManager';
 import { rankMemesByQuery } from '../utils/fuzzySearch';
+import { getModerationState, subscribeModeration, hideMemeId } from '../services/moderationStore';
 
 interface ExploreScreenProps {
   onBackToHome: () => void;
@@ -53,6 +55,9 @@ interface ExploreScreenProps {
 
 // Fallback deterministic varied ratios if an item has no aspectRatio yet
 const FALLBACK_RATIOS = [0.68, 1.22, 0.95, 0.64, 0.78, 1.15, 0.66, 1.28];
+
+// Keep last successfully loaded explore feed in memory so tab switches render instantly
+let cachedExploreMemes: MemeItem[] = [];
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onBackToHome,
@@ -73,8 +78,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   // Live memes loaded from backend API (Prisma / PostgreSQL)
-  const [memes, setMemes] = useState<MemeItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [memes, setMemes] = useState<MemeItem[]>(cachedExploreMemes);
+  const [isLoading, setIsLoading] = useState(cachedExploreMemes.length === 0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -108,17 +113,38 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Admin Quick Moderate State
   const [adminEditTarget, setAdminEditTarget] = useState<MemeItem | null>(null);
   const [adminDeleteTarget, setAdminDeleteTarget] = useState<MemeItem | null>(null);
+  const [moderationState, setModerationState] = useState(getModerationState());
+
+  useEffect(() => {
+    setModerationState(getModerationState());
+    return subscribeModeration(() => {
+      setModerationState(getModerationState());
+    });
+  }, []);
 
   // Load live memes from backend database
   const loadLiveMemes = useCallback(async () => {
     try {
-      const res = await memesApi.getExplore(undefined, 1, 50, 'latest');
+      let res: any;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await memesApi.getExplore(undefined, 1, 50, 'latest');
+          break;
+        } catch (attemptErr) {
+          if (attempt === 0 && cachedExploreMemes.length === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            continue;
+          }
+          throw attemptErr;
+        }
+      }
       const rawItems: MemeItem[] = Array.isArray(res) ? res : (res as any)?.data || [];
       const items: MemeItem[] = rawItems.map((m) => ({
         ...m,
         imageUrl: resolveMediaUrl(m.imageUrl || (m as any).mediaUrl),
         thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
       }));
+      cachedExploreMemes = items;
       setMemes(items);
       setLoadError(null);
       const avgMap: Record<string, number> = {};
@@ -189,16 +215,23 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       .map(([name]) => name);
   }, [memes]);
 
-  // Filtered memes according to multi-selected tags and fuzzy search input
+  // Filtered memes according to multi-selected tags, moderation filters, and fuzzy search input
   const filteredMemes = useMemo(() => {
+    const visiblePool = memes.filter((meme) => {
+      if (moderationState.hiddenMemeIds.includes(meme.id)) return false;
+      const author = (meme.uploaderNickname || '').trim().toLowerCase();
+      if (author && moderationState.blockedUsernames.includes(author)) return false;
+      return true;
+    });
+
     const cleanQuery = filterQuery.trim();
     const baseFiltered = cleanQuery
-      ? rankMemesByQuery(memes, cleanQuery, (meme) => ({
+      ? rankMemesByQuery(visiblePool, cleanQuery, (meme) => ({
           title: meme.title,
           tags: meme.tags,
           uploaderUsername: meme.uploaderNickname,
         }))
-      : memes;
+      : visiblePool;
 
     if (selectedTags.length === 0) {
       return baseFiltered;
@@ -223,7 +256,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return resultList
       .sort((a, b) => b.matchCount - a.matchCount)
       .map((item) => item.meme);
-  }, [selectedTags, filterQuery, memes]);
+  }, [selectedTags, filterQuery, memes, moderationState]);
 
   // Calculate Pinterest-style 2-column staggered Masonry chunks
   const FEED_AD_INTERVAL = 10;
@@ -456,8 +489,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
     try {
       await reportsApi.create(activeMeme.id, selectedReason, reportDescription.trim());
+      await hideMemeId(
+        activeMeme.id,
+        activeMeme.title,
+        activeMeme.thumbnailUrl || activeMeme.imageUrl,
+        activeMeme.mediaType === 'video' ? 'video' : 'image'
+      );
       setReportModalVisible(false);
-      const msg = `"${activeMeme.title}" başlıklı meme "${selectedReason}" sebebiyle incelenmek üzere bildirildi. Teşekkürler! 🚩`;
+      setDetailModalVisible(false);
+      const msg = `"${activeMeme.title}" başlıklı meme "${selectedReason}" sebebiyle bildirildi, akışınızdan kaldırıldı ve 24 saat içinde incelenecektir. 🛡️`;
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         setTimeout(() => window.alert(msg), 150);
       } else {
@@ -659,9 +699,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
         {/* Pinterest Staggered 2-Column Masonry Feed */}
         {isLoading && memes.length === 0 ? (
-          <View style={{ paddingVertical: 48, alignItems: 'center', gap: 12 }}>
-            <ActivityIndicator size="large" color={CARTOON_COLORS.orange} />
-            <Text style={styles.emptyStateDesc}>Memeler veritabanından yükleniyor...</Text>
+          <View style={{ paddingTop: 6 }}>
+            <MasonrySkeletonGrid theme="light" count={6} />
           </View>
         ) : loadError && memes.length === 0 ? (
           <CartoonCard

@@ -12,6 +12,7 @@ import { ExploreQueryDto } from './dto/explore-query.dto';
 import { SuggestTagDto } from './dto/suggest-tag.dto';
 import { MemeDeleteRequestDto } from './dto/delete-request.dto';
 import { MemeStatus, RequestStatus, Role, Prisma } from '@prisma/client';
+import { assertCleanContent } from '../../common/utils/content-filter';
 
 @Injectable()
 export class MemesService {
@@ -25,6 +26,8 @@ export class MemesService {
     dto: CreateMemeDto,
     userId: string,
   ) {
+    assertCleanContent([dto.title, ...(Array.isArray(dto.tags) ? dto.tags : [])]);
+
     const files = Array.isArray(fileOrFiles)
       ? fileOrFiles.filter(Boolean)
       : fileOrFiles
@@ -463,6 +466,7 @@ export class MemesService {
     }
 
     const cleanTagName = dto.tagName.trim().toLowerCase();
+    assertCleanContent([cleanTagName]);
 
     // Check if tag already exists on meme
     const existsOnMeme = meme.tags.some((mt) => mt.tag.name === cleanTagName);

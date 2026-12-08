@@ -28,10 +28,18 @@ import { DetectiveDetailOverlay } from '../components/detective/DetectiveDetailO
 import { DetectiveLinkModal } from '../components/detective/DetectiveLinkModal';
 import { DetectiveNewRequestModal } from '../components/detective/DetectiveNewRequestModal';
 import { DetectiveSystemMemePickerModal } from '../components/detective/DetectiveSystemMemePickerModal';
+import { MemeSafetyMenu } from '../components/safety/MemeSafetyMenu';
+import { DetectiveSkeletonList } from '../components/cartoon/CartoonSkeleton';
 import { memeRequestsService } from '../services/memeRequestsService';
 import { MemeRequestItem, MemeSuggestion } from '../types/memeRequest';
 import { UserProfile, getEffectiveAdminPermissions, memesApi, resolveMediaUrl } from '../services/api';
 import { matchesFuzzyText } from '../utils/fuzzySearch';
+import {
+  blockUsername,
+  getModerationState,
+  hideDetectiveId,
+  subscribeModeration,
+} from '../services/moderationStore';
 
 interface MemeDetectiveScreenProps {
   onBackToHome: () => void;
@@ -62,6 +70,15 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
+  const [moderationState, setModerationState] = useState(getModerationState());
+  const [safetyTargetReq, setSafetyTargetReq] = useState<MemeRequestItem | null>(null);
+
+  useEffect(() => {
+    setModerationState(getModerationState());
+    return subscribeModeration(() => {
+      setModerationState(getModerationState());
+    });
+  }, []);
 
   // Detail Modal State
   const [selectedRequest, setSelectedRequest] = useState<MemeRequestItem | null>(null);
@@ -174,6 +191,10 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
   // Filtered requests list
   const filteredRequests = useMemo(() => {
     return requests.filter((r) => {
+      if (moderationState.hiddenDetectiveIds.includes(r.id)) return false;
+      const author = (r.userName || '').replace(/^@+/, '').trim().toLowerCase();
+      if (author && moderationState.blockedUsernames.includes(author)) return false;
+
       // Status filter
       if (activeFilter === 'open' && r.status !== 'OPEN') return false;
       if (activeFilter === 'solved' && r.status !== 'SOLVED') return false;
@@ -184,7 +205,11 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
       }
       return true;
     });
-  }, [requests, activeFilter, searchQuery]);
+  }, [requests, activeFilter, searchQuery, moderationState]);
+
+  const handleDetectiveSafety = useCallback((req: MemeRequestItem) => {
+    setSafetyTargetReq(req);
+  }, []);
 
   // Load system memes from backend
   const loadSystemMemes = useCallback(async () => {
@@ -642,10 +667,7 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
 
         {/* List of Requests */}
         {isLoading ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="large" color="#000000" />
-            <Text style={styles.loadingText}>Kayıp memeler aranıyor...</Text>
-          </View>
+          <DetectiveSkeletonList count={3} />
         ) : filteredRequests.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={{ fontSize: 44, marginBottom: 8 }}>🔍</Text>
@@ -667,6 +689,7 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
               key={req.id}
               request={req}
               onPress={handleOpenDetail}
+              onPressSafety={handleDetectiveSafety}
             />
           ))
         )}
@@ -723,6 +746,32 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
       )}
 
       {/* LINK INPUT MODAL */}
+      <MemeSafetyMenu
+        visible={Boolean(safetyTargetReq)}
+        title={safetyTargetReq?.title}
+        uploaderUsername={safetyTargetReq?.userName}
+        useNativeModal={true}
+        onClose={() => setSafetyTargetReq(null)}
+        onReport={() => {
+          if (!safetyTargetReq) return;
+          hideDetectiveId(safetyTargetReq.id, safetyTargetReq.title);
+          const msg =
+            'İçerik akışınızdan kaldırıldı ve 24 saat içinde incelenmek üzere bildirildi. 🛡️';
+          if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.alert(msg);
+          } else {
+            Alert.alert('Bildirildi 🛡️', msg);
+          }
+        }}
+        onHide={() => {
+          if (!safetyTargetReq) return;
+          hideDetectiveId(safetyTargetReq.id, safetyTargetReq.title);
+        }}
+        onBlockUser={() => {
+          if (!safetyTargetReq?.userName) return;
+          blockUsername(safetyTargetReq.userName, true);
+        }}
+      />
       <DetectiveLinkModal
         visible={linkModalVisible}
         urlInput={linkUrlInput}

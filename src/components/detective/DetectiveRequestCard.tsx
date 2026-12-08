@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, Image, StyleSheet } from 'react-native';
-import { Check, Award, MessageSquare, Film, Clock } from 'lucide-react-native';
+import { Check, Award, MessageSquare, Film, Clock, MoreVertical } from 'lucide-react-native';
 import {
   CartoonCornerGloss,
   CARTOON_COLORS,
@@ -12,11 +12,13 @@ import { MemeRequestItem } from '../../types/memeRequest';
 interface DetectiveRequestCardProps {
   request: MemeRequestItem;
   onPress: (req: MemeRequestItem) => void;
+  onPressSafety?: (req: MemeRequestItem) => void;
 }
 
 export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
   request,
   onPress,
+  onPressSafety,
 }) => {
   const isSolved = request.status === 'SOLVED';
   const correctSug = request.suggestions.find(
@@ -54,16 +56,40 @@ export const DetectiveRequestCard: React.FC<DetectiveRequestCardProps> = ({
             </View>
           </View>
 
-          {isSolved ? (
-            <View style={styles.statusBadgeSolved}>
-              <Check size={12} color="#000000" strokeWidth={3.5} />
-              <Text style={styles.statusBadgeTextSolved}>ÇÖZÜLDÜ</Text>
-            </View>
-          ) : (
-            <View style={styles.statusBadgeOpen}>
-              <Text style={styles.statusBadgeTextOpen}>⏳ ARANIYOR</Text>
-            </View>
-          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {isSolved ? (
+              <View style={styles.statusBadgeSolved}>
+                <Check size={12} color="#000000" strokeWidth={3.5} />
+                <Text style={styles.statusBadgeTextSolved}>ÇÖZÜLDÜ</Text>
+              </View>
+            ) : (
+              <View style={styles.statusBadgeOpen}>
+                <Text style={styles.statusBadgeTextOpen}>⏳ ARANIYOR</Text>
+              </View>
+            )}
+            {onPressSafety ? (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation?.();
+                  onPressSafety(request);
+                }}
+                hitSlop={8}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 14,
+                  backgroundColor: '#F1F5F9',
+                  borderWidth: 2,
+                  borderColor: '#000000',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                accessibilityLabel="Seçenekler"
+              >
+                <MoreVertical size={14} color="#000000" strokeWidth={2.8} />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         {/* Title */}

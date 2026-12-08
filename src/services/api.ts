@@ -276,6 +276,7 @@ async function request<T>(
     ? [activeWorkingBaseUrl, ...getBaseUrlCandidates().filter((u) => u !== activeWorkingBaseUrl)]
     : getBaseUrlCandidates();
 
+  const isGetRequest = !options.method || options.method.toUpperCase() === 'GET';
   let response: Response | null = null;
   let lastNetworkError: any = null;
   let lastTriedUrl = '';
@@ -284,34 +285,43 @@ async function request<T>(
     const baseUrl = candidates[i];
     lastTriedUrl = `${baseUrl}${endpointPath}`;
     const isTunnel = baseUrl.startsWith('https://');
-    const timeoutMs = isFormData ? 30000 : isTunnel ? 6000 : 4000;
+    const timeoutMs = isFormData ? 30000 : isTunnel ? 10000 : 8000;
+    const maxAttempts = isGetRequest && baseUrl === activeWorkingBaseUrl ? 2 : 1;
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    try {
-      const res = await fetch(lastTriedUrl, {
-        ...options,
-        headers,
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
+      try {
+        const res = await fetch(lastTriedUrl, {
+          ...options,
+          headers,
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
 
-      // 502/503/504 gateway hataları tünelin kapalı olduğunu gösterir
-      if (res.status >= 502 && res.status <= 504) {
-        throw new Error(`Gateway Error ${res.status}`);
-      }
+        // 502/503/504 gateway hataları tünelin kapalı olduğunu gösterir
+        if (res.status >= 502 && res.status <= 504) {
+          throw new Error(`Gateway Error ${res.status}`);
+        }
 
-      response = res;
-      activeWorkingBaseUrl = baseUrl;
-      break;
-    } catch (err: any) {
-      clearTimeout(timeoutId);
-      lastNetworkError = err;
-      if (baseUrl === activeWorkingBaseUrl) {
-        activeWorkingBaseUrl = null;
+        response = res;
+        activeWorkingBaseUrl = baseUrl;
+        break;
+      } catch (err: any) {
+        clearTimeout(timeoutId);
+        lastNetworkError = err;
+        if (attempt + 1 < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          continue;
+        }
+        if (baseUrl === activeWorkingBaseUrl) {
+          activeWorkingBaseUrl = null;
+        }
       }
     }
+
+    if (response) break;
   }
 
   if (!response) {
@@ -648,6 +658,10 @@ export const memesApi = {
     return request<any>('/api/memes/random');
   },
 
+  async getById(memeId: string): Promise<any> {
+    return request<any>(`/api/memes/${memeId}`);
+  },
+
   async getPopularTags(limit: number = 15): Promise<{ name: string; count: number }[]> {
     return request<{ name: string; count: number }[]>(
       `/api/memes/popular-tags?limit=${limit}`
@@ -836,6 +850,35 @@ export const usersApi = {
   async getPublicProfile(username: string): Promise<PublicUserProfileResponse> {
     const clean = username.replace(/^@+/, '').trim().toLowerCase();
     return request<PublicUserProfileResponse>(`/api/users/public/${encodeURIComponent(clean)}`);
+  },
+
+  async getBlockedUsers(): Promise<
+    {
+      id: string;
+      username: string;
+      fullName: string;
+      avatarEmoji: string;
+      avatarBg: string;
+      blockedAt: string;
+    }[]
+  > {
+    return request('/api/users/me/blocked');
+  },
+
+  async blockUser(username: string): Promise<{ blocked: boolean; username: string }> {
+    const clean = username.replace(/^@+/, '').trim().toLowerCase();
+    return request<{ blocked: boolean; username: string }>(
+      `/api/users/block/${encodeURIComponent(clean)}`,
+      { method: 'POST' },
+    );
+  },
+
+  async unblockUser(username: string): Promise<{ blocked: boolean; username: string }> {
+    const clean = username.replace(/^@+/, '').trim().toLowerCase();
+    return request<{ blocked: boolean; username: string }>(
+      `/api/users/block/${encodeURIComponent(clean)}`,
+      { method: 'DELETE' },
+    );
   },
 };
 
@@ -1039,6 +1082,12 @@ export const adminApi = {
 
   async removeReportedMeme(id: string): Promise<{ message: string }> {
     return request<{ message: string }>(`/api/admin/reports/${id}/remove-meme`, {
+      method: 'POST',
+    });
+  },
+
+  async banReportedUser(id: string): Promise<{ message: string }> {
+    return request<{ message: string }>(`/api/admin/reports/${id}/ban-user`, {
       method: 'POST',
     });
   },

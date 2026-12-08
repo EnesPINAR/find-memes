@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Meme'ini Bul",
+    "name": "NeydiO?",
     "slug": "memeiniac",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,10 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.enespinar.memeiniac"
+      "bundleIdentifier": "com.enespinar.neydio",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.enespinar.memeiniac",

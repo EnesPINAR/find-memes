@@ -53,6 +53,9 @@ import {
 import { ProfileSettingsModal } from '../components/profile/ProfileSettingsModal';
 import { EditProfileModal } from '../components/profile/EditProfileModal';
 import { ProfileMemeDetailModal } from '../components/profile/ProfileMemeDetailModal';
+import { BlockedUsersModal } from '../components/safety/BlockedUsersModal';
+import { SafetyContactModal } from '../components/safety/SafetyContactModal';
+import { MasonrySkeletonGrid } from '../components/cartoon/CartoonSkeleton';
 import {
   AdminHistoryPreviewModal,
   DELETE_REQUEST_REASONS,
@@ -210,6 +213,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Settings (Gear Icon) Modal State (Password change, notifications, email, etc.)
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
+  const [safetyModalVisible, setSafetyModalVisible] = useState(false);
+  const [blockedUsersModalVisible, setBlockedUsersModalVisible] = useState(false);
   const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -546,11 +551,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [liveStarredMemes, setLiveStarredMemes] = useState<MemeItem[]>([]);
   const [liveSavedMemes, setLiveSavedMemes] = useState<MemeItem[]>([]);
   const [isRefreshingCollections, setIsRefreshingCollections] = useState(false);
+  const [isLoadingCollections, setIsLoadingCollections] = useState<boolean>(
+    !isAdmin && Boolean(currentUser)
+  );
 
   const hasLoadedCollectionsRef = useRef(false);
 
   const fetchUserCollections = useCallback(async () => {
-    if (!currentUser || isAdmin) return;
+    if (!currentUser || isAdmin) {
+      setIsLoadingCollections(false);
+      return;
+    }
+    if (!hasLoadedCollectionsRef.current) {
+      setIsLoadingCollections(true);
+    }
     try {
       const [upRes, stRes, svRes] = await Promise.all([
         usersApi.getUploadedMemes().catch(() => []),
@@ -586,6 +600,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } catch (err) {
       console.warn('Profile collections error:', err);
     } finally {
+      setIsLoadingCollections(false);
       setIsRefreshingCollections(false);
     }
   }, [currentUser, isAdmin]);
@@ -1409,9 +1424,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {isAdmin ? (
           <View style={styles.adminHistoryContainer}>
             {isLoadingAdminHistory ? (
-              <View style={styles.adminHistoryLoading}>
-                <ActivityIndicator size="large" color={CARTOON_COLORS.orange} />
-                <Text style={styles.adminHistoryLoadingText}>İşlem geçmişi yükleniyor...</Text>
+              <View style={{ paddingTop: 6 }}>
+                <MasonrySkeletonGrid theme="dark" count={4} />
               </View>
             ) : activeAdminTab === 'approved_memes' ? (
               /* ================= ONAYLANAN MEMELER GEÇMİŞİ ================= */
@@ -1726,7 +1740,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
             {/* Pinterest Staggered 2-Column Masonry Grid (Exact match with ExploreScreen) */}
             <View style={{ width: '100%', alignItems: 'center' }}>
-              {displayedMemes.length === 0 ? (
+              {isLoadingCollections ? (
+                <MasonrySkeletonGrid theme="dark" count={4} />
+              ) : displayedMemes.length === 0 ? (
                 <CartoonCard
                   borderRadius={20}
                   shadowOffset={4}
@@ -1837,6 +1853,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           setSettingsModalVisible(false);
           setDeleteAccountModalVisible(true);
         }}
+        onOpenBlockedUsers={() => {
+          setSettingsModalVisible(false);
+          setTimeout(() => setBlockedUsersModalVisible(true), 120);
+        }}
+        onOpenSafety={() => {
+          setSettingsModalVisible(false);
+          setTimeout(() => setSafetyModalVisible(true), 120);
+        }}
         onClose={() => setSettingsModalVisible(false)}
       />
 
@@ -1855,6 +1879,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           }}
         />
       )}
+
+      <BlockedUsersModal
+        visible={blockedUsersModalVisible}
+        onClose={() => setBlockedUsersModalVisible(false)}
+      />
+
+      <SafetyContactModal
+        visible={safetyModalVisible}
+        onClose={() => setSafetyModalVisible(false)}
+      />
 
       <ProfileNotificationsModal
         visible={notificationsModalVisible}

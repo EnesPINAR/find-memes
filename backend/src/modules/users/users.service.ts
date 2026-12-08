@@ -14,6 +14,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 import { MemeStatus, ReportStatus, RequestStatus, Role } from '@prisma/client';
 import { resolveAdminPermissions } from '../../common/constants/admin-permissions';
+import { assertCleanContent } from '../../common/utils/content-filter';
 
 @Injectable()
 export class UsersService {
@@ -65,6 +66,8 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
+    assertCleanContent([dto.fullName, dto.bio, dto.username]);
+
     let normalizedUsername: string | undefined;
     if (dto.username !== undefined) {
       normalizedUsername = dto.username.replace(/^@+/, '').trim().toLowerCase();
@@ -514,5 +517,91 @@ export class UsersService {
       where: { userId },
     });
     return { success: true };
+  }
+
+  async getBlockedUsers(userId: string) {
+    const rows = await this.prisma.userBlock.findMany({
+      where: { blockerId: userId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        blocked: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            avatarEmoji: true,
+            avatarBg: true,
+          },
+        },
+      },
+    });
+
+    return rows.map((row) => ({
+      id: row.blocked.id,
+      username: row.blocked.username,
+      fullName: row.blocked.fullName,
+      avatarEmoji: row.blocked.avatarEmoji,
+      avatarBg: row.blocked.avatarBg,
+      blockedAt: row.createdAt,
+    }));
+  }
+
+  async blockUser(userId: string, targetUsername: string) {
+    const cleanUsername = targetUsername.replace(/^@+/, '').trim().toLowerCase();
+    if (!cleanUsername) {
+      throw new BadRequestException('Geçerli bir kullanıcı adı belirtilmelidir');
+    }
+
+    const target = await this.prisma.user.findFirst({
+      where: { username: { equals: cleanUsername, mode: 'insensitive' } },
+      select: { id: true, username: true },
+    });
+
+    if (!target) {
+      throw new NotFoundException('Engellenecek kullanıcı bulunamadı');
+    }
+
+    if (target.id === userId) {
+      throw new BadRequestException('Kendinizi engelleyemezsiniz');
+    }
+
+    await this.prisma.userBlock.upsert({
+      where: {
+        blockerId_blockedId: {
+          blockerId: userId,
+          blockedId: target.id,
+        },
+      },
+      create: {
+        blockerId: userId,
+        blockedId: target.id,
+      },
+      update: {},
+    });
+
+    return { blocked: true, username: target.username };
+  }
+
+  async unblockUser(userId: string, targetUsername: string) {
+    const cleanUsername = targetUsername.replace(/^@+/, '').trim().toLowerCase();
+    if (!cleanUsername) {
+      return { blocked: false, username: cleanUsername };
+    }
+
+    const target = await this.prisma.user.findFirst({
+      where: { username: { equals: cleanUsername, mode: 'insensitive' } },
+      select: { id: true, username: true },
+    });
+
+    if (target) {
+      await this.prisma.userBlock.deleteMany({
+        where: {
+          blockerId: userId,
+          blockedId: target.id,
+        },
+      });
+    }
+
+    return { blocked: false, username: target?.username || cleanUsername };
   }
 }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,14 @@ import {
   UserCircle,
   Share2,
   Maximize2,
-  Flag,
+  MoreVertical,
   Plus,
   Bookmark,
   Pencil,
   Trash2,
 } from 'lucide-react-native';
+import { MemeSafetyMenu } from '../safety/MemeSafetyMenu';
+import { blockUsername, hideMemeId } from '../../services/moderationStore';
 import { StarRating } from '../StarRating';
 import { MemeMediaCarousel } from '../cartoon/MemeMediaCarousel';
 import {
@@ -80,6 +82,7 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
   const { width: windowWidth } = useWindowDimensions();
   const effectiveWidth = Platform.OS === 'web' && windowWidth > 500 ? 393 : windowWidth;
   const cardWidth = Math.min(360, effectiveWidth - 36);
+  const [safetyMenuVisible, setSafetyMenuVisible] = useState(false);
 
   return (
     <>
@@ -119,9 +122,9 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
             />
           ) : (
             <CartoonButton
-              onPress={onOpenReport}
-              bgColor="#EF4444"
-              icon={<Flag size={16} color="#FFFFFF" strokeWidth={2.6} />}
+              onPress={() => setSafetyMenuVisible(true)}
+              bgColor="#F1F5F9"
+              icon={<MoreVertical size={16} color="#000000" strokeWidth={2.6} />}
               borderRadius={14}
               shadowSize={2.5}
               style={styles.reportIconBtn}
@@ -275,6 +278,26 @@ export const SearchBestMatchCard: React.FC<SearchBestMatchCardProps> = ({
           />
         )}
       </ScrollView>
+
+      {!isAdmin && (
+        <MemeSafetyMenu
+          visible={safetyMenuVisible}
+          title={meme.title}
+          uploaderUsername={meme.uploaderNickname}
+          useNativeModal={true}
+          onClose={() => setSafetyMenuVisible(false)}
+          onReport={onOpenReport}
+          onHide={() =>
+            hideMemeId(
+              meme.id,
+              meme.title,
+              meme.thumbnailUrl || meme.imageUrl,
+              meme.mediaType === 'video' ? 'video' : 'image'
+            )
+          }
+          onBlockUser={() => blockUsername(meme.uploaderNickname, true)}
+        />
+      )}
     </>
   );
 };

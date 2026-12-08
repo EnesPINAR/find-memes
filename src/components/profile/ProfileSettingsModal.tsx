@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Bell, Check, Lock, LogOut, Mail, Settings, Trash2, X } from 'lucide-react-native';
+import { Ban, Bell, Check, Lock, LogOut, Mail, Settings, ShieldAlert, Trash2, X } from 'lucide-react-native';
 import { CARTOON_COLORS, CARTOON_FONTS, CartoonButton } from '../cartoon/CartoonUI';
 import { profileModalStyles } from './profileModalStyles';
 
@@ -35,6 +35,8 @@ interface ProfileSettingsModalProps {
   isAdmin: boolean;
   onLogout: () => void;
   onRequestDeleteAccount: () => void;
+  onOpenBlockedUsers: () => void;
+  onOpenSafety: () => void;
   onClose: () => void;
 }
 
@@ -59,11 +61,22 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   isAdmin,
   onLogout,
   onRequestDeleteAccount,
+  onOpenBlockedUsers,
+  onOpenSafety,
   onClose,
 }) => {
+  const [passwordModalVisible, setPasswordModalVisible] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setPasswordModalVisible(false);
+    }
+  }, [visible]);
+
   return (
+    <>
     <Modal
-      visible={visible}
+      visible={visible && !passwordModalVisible}
       transparent
       statusBarTranslucent
       animationType="fade"
@@ -121,64 +134,6 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 />
               </View>
 
-              {/* Şifre Değiştirme Alanı */}
-              <View style={styles.settingsSectionHeader}>
-                <Lock size={15} color="#000000" strokeWidth={2.8} />
-                <Text style={profileModalStyles.reportSectionLabel}>Şifre Değiştir</Text>
-              </View>
-
-              <View style={profileModalStyles.editFieldBox}>
-                <TextInput
-                  value={currentPassword}
-                  onChangeText={onChangeCurrentPassword}
-                  placeholder="Mevcut şifreniz"
-                  secureTextEntry
-                  placeholderTextColor="#777777"
-                  style={profileModalStyles.editFieldInput}
-                />
-              </View>
-
-              <View style={profileModalStyles.editFieldBox}>
-                <TextInput
-                  value={newPassword}
-                  onChangeText={onChangeNewPassword}
-                  placeholder="Yeni şifre (en az 6 karakter)"
-                  secureTextEntry
-                  placeholderTextColor="#777777"
-                  style={profileModalStyles.editFieldInput}
-                />
-              </View>
-
-              <View style={profileModalStyles.editFieldBox}>
-                <TextInput
-                  value={confirmNewPassword}
-                  onChangeText={onChangeConfirmNewPassword}
-                  placeholder="Yeni şifre tekrar"
-                  secureTextEntry
-                  placeholderTextColor="#777777"
-                  style={profileModalStyles.editFieldInput}
-                />
-              </View>
-
-              {passwordError ? (
-                <Text style={profileModalStyles.reportErrorText}>{passwordError}</Text>
-              ) : null}
-
-              {passwordMessage ? (
-                <Text style={styles.passwordSuccessText}>{passwordMessage}</Text>
-              ) : null}
-
-              <CartoonButton
-                label="Şifreyi Güncelle"
-                onPress={onUpdatePassword}
-                bgColor={CARTOON_COLORS.green}
-                icon={<Check size={16} color="#000000" strokeWidth={3.2} />}
-                borderRadius={16}
-                shadowSize={3}
-                style={profileModalStyles.reportSubmitBtn}
-                faceStyle={profileModalStyles.reportSubmitFace}
-              />
-
               {/* Bildirim Ayarı */}
               <Pressable
                 onPress={onToggleNotifications}
@@ -203,6 +158,41 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   </Text>
                 </View>
               </Pressable>
+
+              {/* Şifre Değiştirme Butonu (Popup açar) */}
+              <CartoonButton
+                label="Şifre Değiştir"
+                onPress={() => setPasswordModalVisible(true)}
+                bgColor={CARTOON_COLORS.yellow}
+                icon={<Lock size={16} color="#000000" strokeWidth={2.8} />}
+                borderRadius={16}
+                shadowSize={2.5}
+                style={[profileModalStyles.reportSubmitBtn, { marginTop: 8 }]}
+                faceStyle={profileModalStyles.reportSubmitFace}
+              />
+
+              <CartoonButton
+                label="Engellenenler & Gizlenenler"
+                onPress={onOpenBlockedUsers}
+                bgColor="#FEE2E2"
+                textColor="#991B1B"
+                icon={<Ban size={16} color="#991B1B" strokeWidth={2.8} />}
+                borderRadius={16}
+                shadowSize={2.5}
+                style={[profileModalStyles.reportSubmitBtn, { marginTop: 8 }]}
+                faceStyle={profileModalStyles.reportSubmitFace}
+              />
+
+              <CartoonButton
+                label="Güvenlik, EULA & İletişim"
+                onPress={onOpenSafety}
+                bgColor={CARTOON_COLORS.cyan}
+                icon={<ShieldAlert size={16} color="#000000" strokeWidth={2.8} />}
+                borderRadius={16}
+                shadowSize={2.5}
+                style={[profileModalStyles.reportSubmitBtn, { marginTop: 8 }]}
+                faceStyle={profileModalStyles.reportSubmitFace}
+              />
 
               <CartoonButton
                 label="Hesaptan Çıkış Yap"
@@ -233,6 +223,105 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+
+    <Modal
+      visible={visible && passwordModalVisible}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={() => setPasswordModalVisible(false)}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[profileModalStyles.reportOverlay, modalSafePadding]}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => setPasswordModalVisible(false)}
+        />
+        <View style={profileModalStyles.reportCardWrapper}>
+          <View style={profileModalStyles.reportCardShadow} pointerEvents="none" />
+          <View style={profileModalStyles.reportCardBody}>
+            <View style={profileModalStyles.reportHeaderRow}>
+              <View style={profileModalStyles.reportHeaderTitleGroup}>
+                <View
+                  style={[
+                    profileModalStyles.reportBadgeIcon,
+                    { backgroundColor: CARTOON_COLORS.yellow },
+                  ]}
+                >
+                  <Lock size={16} color="#000000" strokeWidth={2.8} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={profileModalStyles.reportModalTitle}>Şifre Değiştir</Text>
+                  <Text style={profileModalStyles.reportModalSubtitle}>@{userNickname}</Text>
+                </View>
+              </View>
+
+              <Pressable
+                onPress={() => setPasswordModalVisible(false)}
+                style={profileModalStyles.reportCloseBtn}
+              >
+                <X size={18} color="#000000" strokeWidth={2.8} />
+              </Pressable>
+            </View>
+
+            <View style={profileModalStyles.editFieldBox}>
+              <TextInput
+                value={currentPassword}
+                onChangeText={onChangeCurrentPassword}
+                placeholder="Mevcut şifreniz"
+                secureTextEntry
+                placeholderTextColor="#777777"
+                style={profileModalStyles.editFieldInput}
+              />
+            </View>
+
+            <View style={profileModalStyles.editFieldBox}>
+              <TextInput
+                value={newPassword}
+                onChangeText={onChangeNewPassword}
+                placeholder="Yeni şifre (en az 6 karakter)"
+                secureTextEntry
+                placeholderTextColor="#777777"
+                style={profileModalStyles.editFieldInput}
+              />
+            </View>
+
+            <View style={profileModalStyles.editFieldBox}>
+              <TextInput
+                value={confirmNewPassword}
+                onChangeText={onChangeConfirmNewPassword}
+                placeholder="Yeni şifre tekrar"
+                secureTextEntry
+                placeholderTextColor="#777777"
+                style={profileModalStyles.editFieldInput}
+              />
+            </View>
+
+            {passwordError ? (
+              <Text style={profileModalStyles.reportErrorText}>{passwordError}</Text>
+            ) : null}
+
+            {passwordMessage ? (
+              <Text style={styles.passwordSuccessText}>{passwordMessage}</Text>
+            ) : null}
+
+            <CartoonButton
+              label="Şifreyi Güncelle"
+              onPress={onUpdatePassword}
+              bgColor={CARTOON_COLORS.green}
+              icon={<Check size={16} color="#000000" strokeWidth={3.2} />}
+              borderRadius={16}
+              shadowSize={3}
+              style={profileModalStyles.reportSubmitBtn}
+              faceStyle={profileModalStyles.reportSubmitFace}
+            />
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+    </>
   );
 };
 

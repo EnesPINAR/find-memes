@@ -75,9 +75,26 @@ model User {
   detectiveSuggestions DetectiveSuggestion[] @relation("UserDetectiveSuggestions")
   detectiveUpvotes     DetectiveSuggestionUpvote[] @relation("UserDetectiveUpvotes")
   notifications        Notification[]      @relation("UserNotifications")
+  blocksGiven          UserBlock[]         @relation("UserBlocksGiven")
+  blocksReceived       UserBlock[]         @relation("UserBlocksReceived")
 
   @@index([isActive])
   @@map("users")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("UserBlocksGiven", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("UserBlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+  @@map("user_blocks")
 }
 
 model Meme {
