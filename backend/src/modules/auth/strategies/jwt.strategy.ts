@@ -8,6 +8,7 @@ export interface JwtPayload {
   sub: string;
   username: string;
   role: string;
+  sid?: string;
 }
 
 @Injectable()
@@ -38,6 +39,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         adminPermissions: true,
         notificationsEnabled: true,
         isActive: true,
+        activeSessionId: true,
         createdAt: true,
       },
     });
@@ -46,6 +48,13 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Hesap pasife alınmış veya oturum geçersiz');
     }
 
-    return user;
+    if (user.activeSessionId && payload.sid !== user.activeSessionId) {
+      throw new UnauthorizedException(
+        'Bu hesaba başka bir cihazdan giriş yapıldı. Güvenliğiniz için oturumunuz sonlandırıldı.',
+      );
+    }
+
+    const { activeSessionId: _, ...safeUser } = user;
+    return safeUser;
   }
 }

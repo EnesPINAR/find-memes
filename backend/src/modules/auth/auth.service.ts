@@ -70,8 +70,9 @@ export class AuthService {
       },
     });
 
-    const tokens = await this.generateTokens(user.id, user.username, user.role);
-    await this.updateRefreshToken(user.id, tokens.refreshToken);
+    const sessionId = crypto.randomUUID();
+    const tokens = await this.generateTokens(user.id, user.username, user.role, sessionId);
+    await this.updateRefreshToken(user.id, tokens.refreshToken, sessionId);
 
     return {
       user,
@@ -97,10 +98,11 @@ export class AuthService {
       throw new UnauthorizedException('Kullanıcı adı veya şifre hatalı');
     }
 
-    const tokens = await this.generateTokens(user.id, user.username, user.role);
-    await this.updateRefreshToken(user.id, tokens.refreshToken);
+    const sessionId = crypto.randomUUID();
+    const tokens = await this.generateTokens(user.id, user.username, user.role, sessionId);
+    await this.updateRefreshToken(user.id, tokens.refreshToken, sessionId);
 
-    const { passwordHash: _, refreshTokenHash: __, ...userProfile } = user;
+    const { passwordHash: _, refreshTokenHash: __, activeSessionId: ___, ...userProfile } = user;
 
     return {
       user: userProfile,
@@ -131,6 +133,12 @@ export class AuthService {
       throw new UnauthorizedException('Erişim reddedildi. Lütfen tekrar giriş yapın');
     }
 
+    if (user.activeSessionId && payload.sid !== user.activeSessionId) {
+      throw new UnauthorizedException(
+        'Bu hesaba başka bir cihazdan giriş yapıldı. Güvenliğiniz için oturumunuz sonlandırıldı.',
+      );
+    }
+
     const refreshTokenMatches = await bcrypt.compare(
       dto.refreshToken,
       user.refreshTokenHash,
@@ -140,17 +148,21 @@ export class AuthService {
       throw new UnauthorizedException('Geçersiz refresh token (kullanılmış veya iptal edilmiş)');
     }
 
-    // Token Rotation: issue brand new access & refresh tokens
-    const tokens = await this.generateTokens(user.id, user.username, user.role);
-    await this.updateRefreshToken(user.id, tokens.refreshToken);
+    // Token Rotation: issue brand new access & refresh tokens with new sessionId
+    const nextSessionId = crypto.randomUUID();
+    const tokens = await this.generateTokens(user.id, user.username, user.role, nextSessionId);
+    await this.updateRefreshToken(user.id, tokens.refreshToken, nextSessionId);
 
     return tokens;
   }
 
   async logout(userId: string) {
     await this.prisma.user.updateMany({
-      where: { id: userId, refreshTokenHash: { not: null } },
-      data: { refreshTokenHash: null },
+      where: {
+        id: userId,
+        OR: [{ refreshTokenHash: { not: null } }, { activeSessionId: { not: null } }],
+      },
+      data: { refreshTokenHash: null, activeSessionId: null },
     });
     return { message: 'Başarıyla çıkış yapıldı' };
   }
@@ -256,6 +268,7 @@ export class AuthService {
         resetCodeExpiresAt: null,
         resetCodeAttempts: 0,
         refreshTokenHash: null,
+        activeSessionId: null,
       },
     });
 
@@ -265,15 +278,24 @@ export class AuthService {
     };
   }
 
-  private async updateRefreshToken(userId: string, refreshToken: string) {
+  private async updateRefreshToken(
+    userId: string,
+    refreshToken: string,
+    sessionId: string,
+  ) {
     const hash = await bcrypt.hash(refreshToken, 10);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { refreshTokenHash: hash },
+      data: { refreshTokenHash: hash, activeSessionId: sessionId },
     });
   }
 
-  private async generateTokens(userId: string, username: string, role: string) {
+  private async generateTokens(
+    userId: string,
+    username: string,
+    role: string,
+    sessionId: string,
+  ) {
     const accessSecret = this.configService.get<string>(
       'jwt.accessSecret',
       'default_jwt_access_secret_memeini_2026',
@@ -291,7 +313,7 @@ export class AuthService {
       '30d',
     );
 
-    const payload = { sub: userId, username, role };
+    const payload = { sub: userId, username, role, sid: sessionId };
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {

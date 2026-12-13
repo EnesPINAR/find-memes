@@ -250,6 +250,23 @@ interface RequestOptions extends RequestInit {
   requiresAuth?: boolean;
 }
 
+let onSessionInvalidated: ((reason: string) => void) | null = null;
+let lastSessionInvalidatedAt = 0;
+
+export function setUnauthorizedSessionHandler(
+  handler: ((reason: string) => void) | null
+): void {
+  onSessionInvalidated = handler;
+}
+
+function notifySessionInvalidated(reason: string): void {
+  if (!onSessionInvalidated) return;
+  const now = Date.now();
+  if (now - lastSessionInvalidatedAt < 3000) return;
+  lastSessionInvalidatedAt = now;
+  onSessionInvalidated(reason);
+}
+
 async function request<T>(
   endpoint: string,
   options: RequestOptions = {},
@@ -365,6 +382,12 @@ async function request<T>(
     const errorMsg = Array.isArray(json?.message)
       ? json.message.join(', ')
       : json?.message || json?.error || 'Beklenmeyen bir hata oluştu';
+
+    if (response.status === 401 && !isAuthPublicEndpoint && Boolean(token)) {
+      await clearTokens();
+      notifySessionInvalidated(errorMsg);
+    }
+
     throw new Error(errorMsg);
   }
 

@@ -676,6 +676,7 @@ export class AdminService {
           data: {
             isActive: false,
             refreshTokenHash: null,
+            activeSessionId: null,
           },
         });
       }

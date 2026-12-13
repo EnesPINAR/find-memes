@@ -253,7 +253,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       onPress={() => onSelectAvatarEmoji(emoji)}
                       style={[
                         styles.avatarOptionBtn,
-                        isSelected && styles.avatarOptionBtnSelected,
+                        isSelected && [
+                          styles.avatarOptionBtnSelected,
+                          { backgroundColor: draftAvatarBg || CARTOON_COLORS.yellow },
+                        ],
                       ]}
                     >
                       <Text style={styles.avatarOptionEmoji}>{emoji}</Text>

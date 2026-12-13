@@ -35,6 +35,7 @@ import {
   memesApi,
   usersApi,
   getStoredToken,
+  setUnauthorizedSessionHandler,
   UserProfile,
   isAdminOrCeo,
   isCeoRole,
@@ -172,6 +173,27 @@ export default function App() {
       // keep empty for new/guest user
     }
   };
+
+  useEffect(() => {
+    setUnauthorizedSessionHandler((reason) => {
+      setCurrentUser(null);
+      setSavedMemeIds([]);
+      if (navigationRef.isReady()) {
+        navigationRef.reset({ index: 0, routes: [{ name: 'Auth' }] });
+      }
+      const msg =
+        reason ||
+        'Bu hesaba başka bir cihazdan giriş yapıldı. Güvenliğiniz için oturumunuz sonlandırıldı.';
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.alert(msg);
+      } else {
+        Alert.alert('Oturum Sonlandırıldı', msg);
+      }
+    });
+    return () => {
+      setUnauthorizedSessionHandler(null);
+    };
+  }, []);
 
   // Initial Auth Check: load token and fetch user profile from live backend
   useEffect(() => {

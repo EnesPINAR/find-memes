@@ -59,6 +59,7 @@ model User {
   isActive             Boolean             @default(true)
   deletedAt            DateTime?
   refreshTokenHash     String?
+  activeSessionId      String?             @map("active_session_id")
   resetCodeHash        String?             @map("reset_code_hash")
   resetCodeExpiresAt   DateTime?           @map("reset_code_expires_at")
   resetCodeAttempts    Int                 @default(0) @map("reset_code_attempts")
