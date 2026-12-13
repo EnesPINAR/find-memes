@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
-import { CheckCircle2, Clock, User } from 'lucide-react-native';
+import { CheckCircle2, Clock, Lock, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton, CARTOON_COLORS } from '../cartoon/CartoonUI';
 import { AdminSuggestedTag } from '../../services/api';
 import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
@@ -9,6 +9,7 @@ import { adminCardStyles, formatAdminDate } from './adminCardStyles';
 interface AdminSuggestedTagsTabProps {
   items: AdminSuggestedTag[];
   actionInProgressId: string | null;
+  currentAdminId?: string;
   onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onApprove: (item: AdminSuggestedTag) => void;
   onReject: (item: AdminSuggestedTag) => void;
@@ -17,6 +18,7 @@ interface AdminSuggestedTagsTabProps {
 export const AdminSuggestedTagsTab: React.FC<AdminSuggestedTagsTabProps> = ({
   items,
   actionInProgressId,
+  currentAdminId,
   onOpenFullscreen,
   onApprove,
   onReject,
@@ -32,7 +34,11 @@ export const AdminSuggestedTagsTab: React.FC<AdminSuggestedTagsTabProps> = ({
           </Text>
         </View>
       ) : (
-        items.map((tagItem) => (
+        items.map((tagItem) => {
+          const isLockedByOther = Boolean(
+            tagItem.lockedBy && tagItem.lockedBy.adminId !== currentAdminId
+          );
+          return (
           <CartoonCard
             key={tagItem.id}
             borderRadius={20}
@@ -66,6 +72,14 @@ export const AdminSuggestedTagsTab: React.FC<AdminSuggestedTagsTabProps> = ({
               </View>
             </View>
 
+            {isLockedByOther && tagItem.lockedBy ? (
+              <View style={adminCardStyles.lockBanner}>
+                <Lock size={14} color="#92400E" strokeWidth={2.6} />
+                <Text style={adminCardStyles.lockBannerText}>
+                  Bu meme şu anda @{tagItem.lockedBy.username} tarafından işleniyor ({tagItem.lockedBy.action}).
+                </Text>
+              </View>
+            ) : (
             <View style={adminCardStyles.actionButtonsRow}>
               {actionInProgressId === tagItem.id ? (
                 <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
@@ -95,8 +109,10 @@ export const AdminSuggestedTagsTab: React.FC<AdminSuggestedTagsTabProps> = ({
                 </>
               )}
             </View>
+            )}
           </CartoonCard>
-        ))
+          );
+        })
       )}
     </View>
   );

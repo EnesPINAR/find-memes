@@ -289,7 +289,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 <TextInput
                   value={draftFullName}
                   onChangeText={onChangeFullName}
-                  placeholder="Örn: Enes Pınar"
+                  placeholder="Adınız Soyadınız"
                   placeholderTextColor="#777777"
                   autoCapitalize="words"
                   style={profileModalStyles.editFieldInput}
@@ -301,7 +301,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 <TextInput
                   value={draftHandle}
                   onChangeText={onChangeHandle}
-                  placeholder="enes"
+                  placeholder="kullanici_adi"
                   autoCapitalize="none"
                   placeholderTextColor="#777777"
                   style={profileModalStyles.editFieldInput}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
-import { CheckCircle2, Clock, Sparkles, User } from 'lucide-react-native';
+import { CheckCircle2, Clock, Lock, Sparkles, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton, CARTOON_COLORS } from '../cartoon/CartoonUI';
 import { AdminPendingMeme } from '../../services/api';
 import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
@@ -9,6 +9,7 @@ import { adminCardStyles } from './adminCardStyles';
 interface AdminUploadRequestsTabProps {
   items: AdminPendingMeme[];
   actionInProgressId: string | null;
+  currentAdminId?: string;
   onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onEdit: (item: AdminPendingMeme) => void;
   onApprove: (id: string, title: string) => void;
@@ -18,6 +19,7 @@ interface AdminUploadRequestsTabProps {
 export const AdminUploadRequestsTab: React.FC<AdminUploadRequestsTabProps> = ({
   items,
   actionInProgressId,
+  currentAdminId,
   onOpenFullscreen,
   onEdit,
   onApprove,
@@ -44,7 +46,11 @@ export const AdminUploadRequestsTab: React.FC<AdminUploadRequestsTabProps> = ({
           </Text>
         </View>
       ) : (
-        items.map((item) => (
+        items.map((item) => {
+          const isLockedByOther = Boolean(
+            item.lockedBy && item.lockedBy.adminId !== currentAdminId
+          );
+          return (
           <CartoonCard
             key={item.id}
             borderRadius={20}
@@ -82,6 +88,14 @@ export const AdminUploadRequestsTab: React.FC<AdminUploadRequestsTabProps> = ({
             </View>
 
             {/* 3 Eşit Buton: Düzenle, Onayla, Reddet */}
+            {isLockedByOther && item.lockedBy ? (
+              <View style={adminCardStyles.lockBanner}>
+                <Lock size={14} color="#92400E" strokeWidth={2.6} />
+                <Text style={adminCardStyles.lockBannerText}>
+                  Bu meme şu anda @{item.lockedBy.username} tarafından işleniyor ({item.lockedBy.action}).
+                </Text>
+              </View>
+            ) : (
             <View style={adminCardStyles.actionButtonsRow}>
               {actionInProgressId === item.id ? (
                 <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
@@ -121,8 +135,10 @@ export const AdminUploadRequestsTab: React.FC<AdminUploadRequestsTabProps> = ({
                 </>
               )}
             </View>
+            )}
           </CartoonCard>
-        ))
+          );
+        })
       )}
     </View>
   );

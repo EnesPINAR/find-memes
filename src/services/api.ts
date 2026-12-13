@@ -884,6 +884,13 @@ export const usersApi = {
 
 // ==================== ADMIN API ====================
 
+export interface AdminMemeLockInfo {
+  adminId: string;
+  username: string;
+  action: string;
+  expiresAt: string;
+}
+
 export interface AdminStats {
   totalUsers: number;
   totalActiveMemes: number;
@@ -910,6 +917,7 @@ export interface AdminPendingMeme {
   cropPreset?: '1:1' | '4:5' | '16:9' | '9:16' | 'original';
   requestId?: string;
   suggestionId?: string;
+  lockedBy?: AdminMemeLockInfo | null;
 }
 
 export interface AdminDeleteRequest {
@@ -937,6 +945,7 @@ export interface AdminDeleteRequest {
     username: string;
     fullName: string;
   };
+  lockedBy?: AdminMemeLockInfo | null;
 }
 
 export interface AdminSuggestedTag {
@@ -959,6 +968,7 @@ export interface AdminSuggestedTag {
     username: string;
     fullName: string;
   };
+  lockedBy?: AdminMemeLockInfo | null;
 }
 
 export interface AdminReport {
@@ -984,6 +994,7 @@ export interface AdminReport {
     username: string;
     fullName: string;
   };
+  lockedBy?: AdminMemeLockInfo | null;
 }
 
 export interface AdminHistory {
@@ -1089,6 +1100,22 @@ export const adminApi = {
   async banReportedUser(id: string): Promise<{ message: string }> {
     return request<{ message: string }>(`/api/admin/reports/${id}/ban-user`, {
       method: 'POST',
+    });
+  },
+
+  async acquireMemeLock(
+    memeId: string,
+    action: string = 'moderasyon',
+  ): Promise<AdminMemeLockInfo> {
+    return request<AdminMemeLockInfo>(`/api/admin/memes/${memeId}/lock`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+  },
+
+  async releaseMemeLock(memeId: string): Promise<{ released: boolean }> {
+    return request<{ released: boolean }>(`/api/admin/memes/${memeId}/lock`, {
+      method: 'DELETE',
     });
   },
 

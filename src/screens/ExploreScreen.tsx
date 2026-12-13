@@ -375,9 +375,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   const handleOpenMemeDetail = (meme: MemeItem) => {
-    setActiveMeme(meme);
-    setDetailModalVisible(true);
-    trackMemeDetailOpenAndMaybeShowAd();
+    trackMemeDetailOpenAndMaybeShowAd(() => {
+      setActiveMeme(meme);
+      setDetailModalVisible(true);
+    });
   };
 
   const handleRandomMeme = () => {

@@ -109,6 +109,7 @@ model Meme {
   rating         Float               @default(0.0)
   ratingCount    Int                 @default(0)
   status              MemeStatus          @default(PENDING)
+  approvedById        String?             @map("approved_by_id")
   detectiveSuggestionId String?           @unique
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
@@ -124,6 +125,7 @@ model Meme {
 
   @@index([status, rating(sort: Desc)])
   @@index([uploaderId])
+  @@index([approvedById])
   @@map("memes")
 }
 
@@ -185,15 +187,17 @@ model Report {
   reporterId  String
   reason      String
   description String?
-  status      ReportStatus @default(PENDING)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  status       ReportStatus @default(PENDING)
+  reviewedById String?      @map("reviewed_by_id")
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
   meme        Meme         @relation(fields: [memeId], references: [id], onDelete: Cascade)
   reporter    User         @relation("UserReports", fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@index([memeId])
   @@index([status])
+  @@index([reviewedById])
   @@map("reports")
 }
 
@@ -203,15 +207,17 @@ model MemeDeleteRequest {
   userId    String
   reason    String
   note      String?
-  status    RequestStatus @default(PENDING)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  status       RequestStatus @default(PENDING)
+  reviewedById String?       @map("reviewed_by_id")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   meme      Meme          @relation(fields: [memeId], references: [id], onDelete: Cascade)
   user      User          @relation("UserDeleteRequests", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([memeId])
   @@index([status])
+  @@index([reviewedById])
   @@map("meme_delete_requests")
 }
 
@@ -220,15 +226,17 @@ model SuggestedTag {
   memeId    String
   userId    String
   tagName   String
-  status    RequestStatus @default(PENDING)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  status       RequestStatus @default(PENDING)
+  reviewedById String?       @map("reviewed_by_id")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   meme      Meme          @relation(fields: [memeId], references: [id], onDelete: Cascade)
   user      User          @relation("UserSuggestedTags", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([memeId])
   @@index([status])
+  @@index([reviewedById])
   @@map("suggested_tags")
 }
 

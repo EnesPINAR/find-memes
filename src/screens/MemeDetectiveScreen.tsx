@@ -508,8 +508,8 @@ export const MemeDetectiveScreen: React.FC<MemeDetectiveScreenProps> = ({
       const created = await memeRequestsService.createRequest({
         title: newReqTitle.trim(),
         description: newReqDescription.trim(),
-        userId: currentUser?.id || 'user-enes',
-        userName: currentUser?.fullName || currentUser?.username || 'enes',
+        userId: currentUser?.id || 'user-guest',
+        userName: currentUser?.fullName || currentUser?.username || 'kullanici',
         userAvatar: currentUser?.avatarEmoji || '🐹',
       });
 

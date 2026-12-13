@@ -28,7 +28,7 @@ export const AddMemeModal: React.FC<AddMemeModalProps> = ({
   onClose,
   onAddMeme,
   defaultTag = '',
-  currentUserNickname = 'enes',
+  currentUserNickname = 'kullanici',
 }) => {
   const [title, setTitle] = useState('');
   const [imageUrl, setImageUrl] = useState('');

@@ -64,7 +64,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
   detectiveSuggestionId,
   pendingMemeId,
   isAdmin = false,
-  currentUserNickname = 'enes',
+  currentUserNickname = 'kullanici',
 }) => {
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();

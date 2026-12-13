@@ -91,18 +91,36 @@ const YouTubePreview: React.FC<{
         <>
           <WebView
             source={{
-              uri: `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&modestbranding=1`,
-              headers: {
-                Referer: 'https://com.enespinar.memeiniac',
-              },
+              html: `<!DOCTYPE html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; background: #000000; overflow: hidden; }
+      iframe { width: 100%; height: 100%; border: 0; display: block; }
+    </style>
+  </head>
+  <body>
+    <iframe
+      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&origin=https://api.aypsikoloji.tr"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+      allowfullscreen
+    ></iframe>
+  </body>
+</html>`,
+              baseUrl: 'https://api.aypsikoloji.tr',
             }}
             containerStyle={{ width: '100%', height }}
             style={{ flex: 1, width: '100%', height, backgroundColor: '#000000', opacity: 0.99 }}
-            userAgent="Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
             originWhitelist={['*']}
             javaScriptEnabled={true}
             domStorageEnabled={true}
             thirdPartyCookiesEnabled={true}
+            sharedCookiesEnabled={true}
+            setSupportMultipleWindows={false}
             mixedContentMode="always"
             allowsInlineMediaPlayback={true}
             mediaPlaybackRequiresUserAction={false}
@@ -213,7 +231,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       playSub.remove();
       statusSub.remove();
     };
-  }, [player]);
+  }, [player, friendlyFallbackError]);
 
   useEffect(() => {
     if (paused) {

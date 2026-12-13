@@ -153,7 +153,7 @@ export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [searchQuery, setSearchQuery] = useState('Ornek arama');
   const [activeDefaultTag, setActiveDefaultTag] = useState('');
-  const [userNickname, setUserNickname] = useState('enes');
+  const [userNickname, setUserNickname] = useState('kullanici');
   const [savedMemeIds, setSavedMemeIds] = useState<string[]>([]);
 
   useEffect(() => {

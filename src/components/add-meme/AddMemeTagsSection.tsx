@@ -71,7 +71,7 @@ export const AddMemeTagsSection: React.FC<AddMemeTagsSectionProps> = ({
                 ]}
               >
                 <CartoonCornerGloss size="xs" top={2} left={3} />
-                <Text style={styles.addedTagChipText}>#{tag}</Text>
+                <Text style={styles.addedTagChipText} numberOfLines={1}>#{tag}</Text>
                 <Pressable
                   onPress={() => onRemoveTag(tag)}
                   hitSlop={6}
@@ -105,6 +105,8 @@ export const AddMemeTagsSection: React.FC<AddMemeTagsSectionProps> = ({
               returnKeyType="done"
               onSubmitEditing={onAddTagFromInput}
               autoCapitalize="none"
+              multiline={false}
+              numberOfLines={1}
             />
           </View>
         </View>
@@ -156,6 +158,7 @@ const styles = StyleSheet.create({
   },
   addedTagsScroll: {
     width: '100%',
+    maxHeight: 48,
     flexGrow: 0,
     marginBottom: 12,
   },

@@ -65,21 +65,67 @@ export const AdminQuickModerateModals: React.FC<AdminQuickModerateModalsProps> =
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
-    if (editTarget) {
-      setEditTitle(editTarget.title || '');
-      setEditTags(Array.isArray(editTarget.tags) ? [...editTarget.tags] : []);
-      setTagInput('');
-      setEditError(null);
-    }
-  }, [editTarget]);
+    if (!editTarget) return;
+    setEditTitle(editTarget.title || '');
+    setEditTags(Array.isArray(editTarget.tags) ? [...editTarget.tags] : []);
+    setTagInput('');
+    setEditError(null);
+
+    let cancelled = false;
+    const targetId = editTarget.id;
+    adminApi.acquireMemeLock(targetId, 'düzenleme').catch((err: any) => {
+      if (!cancelled) {
+        const msg = err?.message || 'Bu meme şu anda başka bir yönetici tarafından işleniyor.';
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.alert(msg);
+        } else {
+          Alert.alert('Meme Kilitli 🔒', msg);
+        }
+        onCloseEdit();
+      }
+    });
+
+    const intervalId = setInterval(() => {
+      adminApi.acquireMemeLock(targetId, 'düzenleme').catch(() => {});
+    }, 30_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      adminApi.releaseMemeLock(targetId).catch(() => {});
+    };
+  }, [editTarget, onCloseEdit]);
 
   useEffect(() => {
-    if (deleteTarget) {
-      setSelectedReason('');
-      setDeleteNote('');
-      setDeleteError(null);
-    }
-  }, [deleteTarget]);
+    if (!deleteTarget) return;
+    setSelectedReason('');
+    setDeleteNote('');
+    setDeleteError(null);
+
+    let cancelled = false;
+    const targetId = deleteTarget.id;
+    adminApi.acquireMemeLock(targetId, 'silme').catch((err: any) => {
+      if (!cancelled) {
+        const msg = err?.message || 'Bu meme şu anda başka bir yönetici tarafından işleniyor.';
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.alert(msg);
+        } else {
+          Alert.alert('Meme Kilitli 🔒', msg);
+        }
+        onCloseDelete();
+      }
+    });
+
+    const intervalId = setInterval(() => {
+      adminApi.acquireMemeLock(targetId, 'silme').catch(() => {});
+    }, 30_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      adminApi.releaseMemeLock(targetId).catch(() => {});
+    };
+  }, [deleteTarget, onCloseDelete]);
 
   const handleAddTag = () => {
     const parts = tagInput
@@ -238,6 +284,8 @@ export const AdminQuickModerateModals: React.FC<AdminQuickModerateModalsProps> =
                     placeholderTextColor="#94A3B8"
                     style={[styles.textInput, { flex: 1 }]}
                     autoCapitalize="none"
+                    multiline={false}
+                    numberOfLines={1}
                   />
                   <Pressable onPress={handleAddTag} style={styles.addTagBtn}>
                     <Plus size={18} color="#000000" strokeWidth={3} />
@@ -245,18 +293,25 @@ export const AdminQuickModerateModals: React.FC<AdminQuickModerateModalsProps> =
                 </View>
 
                 <Text style={styles.fieldLabel}>Mevcut Etiketler ({editTags.length})</Text>
-                <View style={styles.tagsWrap}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.tagsScroll}
+                  contentContainerStyle={styles.tagsScrollContent}
+                >
                   {editTags.map((tag) => (
                     <Pressable
                       key={`adm-edit-${tag}`}
                       onPress={() => setEditTags((prev) => prev.filter((t) => t !== tag))}
                       style={styles.tagChip}
                     >
-                      <Text style={styles.tagChipText}>#{tag}</Text>
+                      <Text style={styles.tagChipText} numberOfLines={1}>
+                        #{tag}
+                      </Text>
                       <X size={12} color="#000000" strokeWidth={3} />
                     </Pressable>
                   ))}
-                </View>
+                </ScrollView>
 
                 {editError ? <Text style={styles.errorText}>{editError}</Text> : null}
               </ScrollView>
@@ -487,11 +542,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tagsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  tagsScroll: {
+    width: '100%',
+    maxHeight: 46,
+    flexGrow: 0,
     marginTop: 2,
+  },
+  tagsScrollContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingRight: 8,
   },
   tagChip: {
     flexDirection: 'row',

@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { CheckCircle2, Clock, MessageSquare, User, X } from 'lucide-react-native';
+import { CheckCircle2, Clock, Lock, MessageSquare, User, X } from 'lucide-react-native';
 import {
   CARTOON_COLORS,
   CARTOON_FONTS,
@@ -21,6 +21,7 @@ import { adminCardStyles, formatAdminDate } from './adminCardStyles';
 interface AdminReportsTabProps {
   items: AdminReport[];
   actionInProgressId: string | null;
+  currentAdminId?: string;
   onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onEdit: (rep: AdminReport) => void;
   onRemoveMeme: (rep: AdminReport) => void;
@@ -32,6 +33,7 @@ interface AdminReportsTabProps {
 export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
   items,
   actionInProgressId,
+  currentAdminId,
   onOpenFullscreen,
   onEdit,
   onRemoveMeme,
@@ -50,7 +52,11 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
           <Text style={adminCardStyles.emptySub}>Topluluk güvenliği kontrol altında.</Text>
         </View>
       ) : (
-        items.map((rep) => (
+        items.map((rep) => {
+          const isLockedByOther = Boolean(
+            rep.lockedBy && rep.lockedBy.adminId !== currentAdminId
+          );
+          return (
           <CartoonCard
             key={rep.id}
             borderRadius={20}
@@ -92,7 +98,14 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
             </View>
 
             {/* Sade 2 Buton: Geçersiz | İşlem Yap ⚡ */}
-            {actionInProgressId === rep.id ? (
+            {isLockedByOther && rep.lockedBy ? (
+              <View style={adminCardStyles.lockBanner}>
+                <Lock size={14} color="#92400E" strokeWidth={2.6} />
+                <Text style={adminCardStyles.lockBannerText}>
+                  Bu meme şu anda @{rep.lockedBy.username} tarafından işleniyor ({rep.lockedBy.action}).
+                </Text>
+              </View>
+            ) : actionInProgressId === rep.id ? (
               <View style={adminCardStyles.actionButtonsRow}>
                 <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
               </View>
@@ -123,7 +136,8 @@ export const AdminReportsTab: React.FC<AdminReportsTabProps> = ({
               </View>
             )}
           </CartoonCard>
-        ))
+          );
+        })
       )}
 
       <Modal

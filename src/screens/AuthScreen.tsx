@@ -226,7 +226,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                   <User size={18} color="#000000" strokeWidth={2.6} style={styles.inputIcon} />
                   <TextInput
                     style={styles.fieldInput}
-                    placeholder="Örn: enes veya enes@memeinibul.com"
+                    placeholder="Kullanıcı adı veya e-posta"
                     placeholderTextColor="#777777"
                     value={identifier}
                     onChangeText={setIdentifier}
@@ -316,7 +316,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                   <Sparkles size={18} color="#000000" strokeWidth={2.6} style={styles.inputIcon} />
                   <TextInput
                     style={styles.fieldInput}
-                    placeholder="Enes Pınar"
+                    placeholder="Adınız Soyadınız"
                     placeholderTextColor="#777777"
                     value={regFullName}
                     onChangeText={setRegFullName}
@@ -333,7 +333,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                   <User size={18} color="#000000" strokeWidth={2.6} style={styles.inputIcon} />
                   <TextInput
                     style={styles.fieldInput}
-                    placeholder="enes_p"
+                    placeholder="kullanici_adi"
                     placeholderTextColor="#777777"
                     value={regUsername}
                     onChangeText={(val) => setRegUsername(val.toLowerCase().replace(/[^a-z0-9_]/g, ''))}

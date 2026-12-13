@@ -142,7 +142,7 @@ export const AdminCreateAdminModal: React.FC<AdminCreateAdminModalProps> = ({
                       setFullName(v);
                       setError(null);
                     }}
-                    placeholder="Örn: Mehmet Moderatör"
+                    placeholder="Moderatör Adı Soyadı"
                     placeholderTextColor="#94A3B8"
                     style={styles.textInputField}
                   />
@@ -157,7 +157,7 @@ export const AdminCreateAdminModal: React.FC<AdminCreateAdminModalProps> = ({
                       setUsername(v.replace(/^@+/, ''));
                       setError(null);
                     }}
-                    placeholder="mod_mehmet"
+                    placeholder="moderator_adi"
                     placeholderTextColor="#94A3B8"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -173,7 +173,7 @@ export const AdminCreateAdminModal: React.FC<AdminCreateAdminModalProps> = ({
                       setEmail(v);
                       setError(null);
                     }}
-                    placeholder="mod@memeinibul.com"
+                    placeholder="ornek@eposta.com"
                     placeholderTextColor="#94A3B8"
                     keyboardType="email-address"
                     autoCapitalize="none"

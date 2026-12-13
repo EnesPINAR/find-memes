@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
@@ -55,7 +56,7 @@ export class AdminController {
   @ApiOperation({ summary: 'Admin işlem geçmişi (onaylanan, silinen, eklenen etiketler, raporlar)' })
   @ApiResponse({ status: 200, description: 'İşlem geçmişi' })
   async getHistory(@Req() req: any) {
-    return this.adminService.getHistory(req.user.role, req.user.adminPermissions);
+    return this.adminService.getHistory(req.user.id, req.user.role, req.user.adminPermissions);
   }
 
   // ==================== PENDING MEMES (UPLOAD REQUESTS) ====================
@@ -75,8 +76,9 @@ export class AdminController {
   async approvePendingMeme(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto?: ApprovePendingMemeDto,
+    @CurrentUser('id') adminUserId?: string,
   ) {
-    return this.adminService.approvePendingMeme(id, dto);
+    return this.adminService.approvePendingMeme(id, dto, adminUserId);
   }
 
   @Post('pending-memes/:id/reject')
@@ -86,8 +88,9 @@ export class AdminController {
   async rejectPendingMeme(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body?: RejectPendingMemeDto,
+    @CurrentUser('id') adminUserId?: string,
   ) {
-    return this.adminService.rejectPendingMeme(id, body?.reason);
+    return this.adminService.rejectPendingMeme(id, body?.reason, adminUserId);
   }
 
   // ==================== DELETE REQUESTS ====================
@@ -106,8 +109,11 @@ export class AdminController {
     summary: 'Meme silme talebini onayla (Meme DELETED olur, medya depolamadan silinir)',
   })
   @ApiResponse({ status: 200, description: 'Silme talebi onaylandı' })
-  async approveDeleteRequest(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.approveDeleteRequest(id);
+  async approveDeleteRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId?: string,
+  ) {
+    return this.adminService.approveDeleteRequest(id, adminUserId);
   }
 
   @Post('delete-requests/:id/reject')
@@ -119,8 +125,9 @@ export class AdminController {
   async rejectDeleteRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body?: RejectDeleteRequestDto,
+    @CurrentUser('id') adminUserId?: string,
   ) {
-    return this.adminService.rejectDeleteRequest(id, body?.note);
+    return this.adminService.rejectDeleteRequest(id, body?.note, adminUserId);
   }
 
   // ==================== SUGGESTED TAGS ====================
@@ -139,16 +146,22 @@ export class AdminController {
     summary: 'Önerilen etiketi onayla (Tag oluşturulur ve meme ile ilişkilendirilir)',
   })
   @ApiResponse({ status: 200, description: 'Etiket onaylandı' })
-  async approveSuggestedTag(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.approveSuggestedTag(id);
+  async approveSuggestedTag(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId?: string,
+  ) {
+    return this.adminService.approveSuggestedTag(id, adminUserId);
   }
 
   @Post('suggested-tags/:id/reject')
   @RequireAdminPermission('manageTags')
   @ApiOperation({ summary: 'Önerilen etiketi reddet' })
   @ApiResponse({ status: 200, description: 'Etiket reddedildi' })
-  async rejectSuggestedTag(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.rejectSuggestedTag(id);
+  async rejectSuggestedTag(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId?: string,
+  ) {
+    return this.adminService.rejectSuggestedTag(id, adminUserId);
   }
 
   // ==================== REPORTS ====================
@@ -168,24 +181,60 @@ export class AdminController {
   async updateReportStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateReportStatusDto,
+    @CurrentUser('id') adminUserId?: string,
   ) {
-    return this.adminService.updateReportStatus(id, dto.status, dto.dismissReason);
+    return this.adminService.updateReportStatus(
+      id,
+      dto.status,
+      dto.dismissReason,
+      adminUserId,
+    );
   }
 
   @Post('reports/:id/remove-meme')
   @RequireAdminPermission('manageReports')
   @ApiOperation({ summary: 'Raporlanan memeyi yayından kaldır ve raporu çözüldü olarak kapat' })
   @ApiResponse({ status: 200, description: 'Meme yayından kaldırıldı' })
-  async removeReportedMeme(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.removeReportedMeme(id);
+  async removeReportedMeme(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId?: string,
+  ) {
+    return this.adminService.removeReportedMeme(id, adminUserId);
   }
 
   @Post('reports/:id/ban-user')
   @RequireAdminPermission('manageReports')
   @ApiOperation({ summary: 'Şikayet edilen memenin yükleyicisini yasakla ve memeyi kaldır' })
   @ApiResponse({ status: 200, description: 'Kullanıcı yasaklandı ve içerik kaldırıldı' })
-  async banReportedUser(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.banReportedUser(id);
+  async banReportedUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId?: string,
+  ) {
+    return this.adminService.banReportedUser(id, adminUserId);
+  }
+
+  // ==================== MEME MODERATION LOCK ====================
+
+  @Post('memes/:id/lock')
+  @RequireAdminPermission('manageUploads', 'manageDeletes', 'manageTags', 'manageReports')
+  @ApiOperation({ summary: 'Meme moderasyon kilidi al' })
+  async acquireMemeLock(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId: string,
+    @CurrentUser('username') adminUsername: string,
+    @Body() body?: { action?: string },
+  ) {
+    return this.adminService.acquireMemeLock(id, adminUserId, adminUsername, body?.action);
+  }
+
+  @Delete('memes/:id/lock')
+  @RequireAdminPermission('manageUploads', 'manageDeletes', 'manageTags', 'manageReports')
+  @ApiOperation({ summary: 'Meme moderasyon kilidini bırak' })
+  async releaseMemeLock(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') adminUserId: string,
+  ) {
+    return this.adminService.releaseMemeLock(id, adminUserId);
   }
 
   // ==================== EDIT MEME ====================

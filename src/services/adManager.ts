@@ -8,6 +8,18 @@ let isInterstitialLoaded = false;
 let isInterstitialLoading = false;
 let memeDetailOpenCount = 0;
 let adsDisabledForCurrentUser = false;
+let pendingAfterAdCallback: (() => void) | null = null;
+
+function flushAfterAdCallback(delayMs = 0): void {
+  const cb = pendingAfterAdCallback;
+  pendingAfterAdCallback = null;
+  if (!cb) return;
+  if (delayMs > 0) {
+    setTimeout(cb, delayMs);
+  } else {
+    cb();
+  }
+}
 
 export function setAdsDisabledForUser(disabled: boolean): void {
   adsDisabledForCurrentUser = disabled;
@@ -98,12 +110,14 @@ function loadNextInterstitial(): void {
   ad.addAdEventListener(AdEventType.CLOSED, () => {
     isInterstitialLoaded = false;
     isInterstitialLoading = false;
+    flushAfterAdCallback(150);
     loadNextInterstitial();
   });
 
   ad.addAdEventListener(AdEventType.ERROR, () => {
     isInterstitialLoaded = false;
     isInterstitialLoading = false;
+    flushAfterAdCallback(0);
   });
 
   interstitialInstance = ad;
@@ -137,19 +151,27 @@ export function initializeAds(): void {
 
 /**
  * Tracks meme detail opens and shows an interstitial ad on every 2nd open.
+ * If an ad is shown, `onAfterAd` runs right after the ad closes so native
+ * `<Modal>` transitions never collide with AdMob's full-screen presentation.
  */
-export function trackMemeDetailOpenAndMaybeShowAd(): void {
-  if (!isAdsAvailable()) return;
+export function trackMemeDetailOpenAndMaybeShowAd(onAfterAd?: () => void): void {
+  if (!isAdsAvailable()) {
+    onAfterAd?.();
+    return;
+  }
   memeDetailOpenCount += 1;
 
   if (memeDetailOpenCount % 2 === 0) {
     if (interstitialInstance && isInterstitialLoaded) {
       try {
-        interstitialInstance.show();
+        pendingAfterAdCallback = onAfterAd || null;
         isInterstitialLoaded = false;
+        interstitialInstance.show();
         return;
       } catch {
         isInterstitialLoaded = false;
+        flushAfterAdCallback(0);
+        return;
       }
     }
     if (!isInterstitialLoading) {
@@ -158,4 +180,6 @@ export function trackMemeDetailOpenAndMaybeShowAd(): void {
   } else if (!isInterstitialLoaded && !isInterstitialLoading) {
     loadNextInterstitial();
   }
+
+  onAfterAd?.();
 }

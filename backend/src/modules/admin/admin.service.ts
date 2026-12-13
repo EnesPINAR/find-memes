@@ -8,6 +8,7 @@ import {
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { AdminLockService } from './admin-lock.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminPermissionsDto } from './dto/update-admin-permissions.dto';
 import {
@@ -27,7 +28,21 @@ export class AdminService {
   constructor(
     private prisma: PrismaService,
     private storageService: StorageService,
+    private lockService: AdminLockService,
   ) {}
+
+  acquireMemeLock(
+    memeId: string,
+    adminId: string,
+    username: string,
+    action?: string,
+  ) {
+    return this.lockService.acquireLock(memeId, adminId, username, action);
+  }
+
+  releaseMemeLock(memeId: string, adminId: string) {
+    return this.lockService.releaseLock(memeId, adminId);
+  }
 
   // ==================== PENDING MEMES (UPLOAD REQUESTS) ====================
 
@@ -65,13 +80,16 @@ export class AdminService {
       aspectRatio: m.aspectRatio,
       submittedAt: m.createdAt.toISOString(),
       source: 'direct_upload',
+      lockedBy: this.lockService.getLock(m.id),
     }));
   }
 
   async approvePendingMeme(
     memeId: string,
     dto?: { title?: string; tags?: string[]; aspectRatio?: number },
+    adminUserId?: string,
   ) {
+    this.lockService.assertCanActOnMeme(memeId, adminUserId);
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
     });
@@ -90,6 +108,7 @@ export class AdminService {
         where: { id: memeId },
         data: {
           status: MemeStatus.ACTIVE,
+          ...(adminUserId ? { approvedById: adminUserId } : {}),
           ...(dto?.title ? { title: dto.title.trim() } : {}),
           ...(dto?.aspectRatio ? { aspectRatio: Number(dto.aspectRatio) } : {}),
         },
@@ -166,12 +185,17 @@ export class AdminService {
       }
     });
 
+    if (adminUserId) {
+      this.lockService.releaseLock(memeId, adminUserId);
+    }
+
     return {
       message: 'Meme başarıyla onaylandı ve yayına alındı! 🚀',
     };
   }
 
-  async rejectPendingMeme(memeId: string, reason?: string) {
+  async rejectPendingMeme(memeId: string, reason?: string, adminUserId?: string) {
+    this.lockService.assertCanActOnMeme(memeId, adminUserId);
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
     });
@@ -223,6 +247,10 @@ export class AdminService {
       });
     }
 
+    if (adminUserId) {
+      this.lockService.releaseLock(memeId, adminUserId);
+    }
+
     return {
       message: 'Meme yükleme isteği reddedildi ve pasife alındı',
     };
@@ -231,7 +259,7 @@ export class AdminService {
   // ==================== DELETE REQUESTS ====================
 
   async getDeleteRequests(status: RequestStatus = RequestStatus.PENDING) {
-    return this.prisma.memeDeleteRequest.findMany({
+    const rows = await this.prisma.memeDeleteRequest.findMany({
       where: { status },
       orderBy: { createdAt: 'desc' },
       include: {
@@ -257,9 +285,14 @@ export class AdminService {
         },
       },
     });
+
+    return rows.map((r) => ({
+      ...r,
+      lockedBy: this.lockService.getLock(r.memeId),
+    }));
   }
 
-  async approveDeleteRequest(requestId: string) {
+  async approveDeleteRequest(requestId: string, adminUserId?: string) {
     const request = await this.prisma.memeDeleteRequest.findUnique({
       where: { id: requestId },
       include: { meme: true },
@@ -268,6 +301,8 @@ export class AdminService {
     if (!request) {
       throw new NotFoundException('Silme talebi bulunamadı');
     }
+
+    this.lockService.assertCanActOnMeme(request.memeId, adminUserId);
 
     if (request.status !== RequestStatus.PENDING) {
       throw new BadRequestException('Bu talep zaten işlenmiş');
@@ -278,7 +313,10 @@ export class AdminService {
       // 1. Update request status to APPROVED
       await tx.memeDeleteRequest.update({
         where: { id: requestId },
-        data: { status: RequestStatus.APPROVED },
+        data: {
+          status: RequestStatus.APPROVED,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
+        },
       });
 
       // 2. Mark meme as DELETED (soft-delete: keep media file intact)
@@ -288,12 +326,16 @@ export class AdminService {
       });
     });
 
+    if (adminUserId) {
+      this.lockService.releaseLock(request.memeId, adminUserId);
+    }
+
     return {
       message: 'Silme talebi onaylandı, meme pasife alındı ve yayından kaldırıldı',
     };
   }
 
-  async rejectDeleteRequest(requestId: string, note?: string) {
+  async rejectDeleteRequest(requestId: string, note?: string, adminUserId?: string) {
     const request = await this.prisma.memeDeleteRequest.findUnique({
       where: { id: requestId },
     });
@@ -301,6 +343,8 @@ export class AdminService {
     if (!request) {
       throw new NotFoundException('Silme talebi bulunamadı');
     }
+
+    this.lockService.assertCanActOnMeme(request.memeId, adminUserId);
 
     if (request.status !== RequestStatus.PENDING) {
       throw new BadRequestException('Bu talep zaten işlenmiş');
@@ -312,6 +356,7 @@ export class AdminService {
         data: {
           status: RequestStatus.REJECTED,
           note: note ? note : request.note,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
         },
       });
 
@@ -322,6 +367,10 @@ export class AdminService {
       });
     });
 
+    if (adminUserId) {
+      this.lockService.releaseLock(request.memeId, adminUserId);
+    }
+
     return {
       message: 'Silme talebi reddedildi, meme aktif duruma geri getirildi',
     };
@@ -330,7 +379,7 @@ export class AdminService {
   // ==================== SUGGESTED TAGS ====================
 
   async getSuggestedTags(status: RequestStatus = RequestStatus.PENDING) {
-    return this.prisma.suggestedTag.findMany({
+    const rows = await this.prisma.suggestedTag.findMany({
       where: { status },
       orderBy: { createdAt: 'desc' },
       include: {
@@ -352,9 +401,14 @@ export class AdminService {
         },
       },
     });
+
+    return rows.map((r) => ({
+      ...r,
+      lockedBy: this.lockService.getLock(r.memeId),
+    }));
   }
 
-  async approveSuggestedTag(suggestionId: string) {
+  async approveSuggestedTag(suggestionId: string, adminUserId?: string) {
     const suggestion = await this.prisma.suggestedTag.findUnique({
       where: { id: suggestionId },
     });
@@ -362,6 +416,8 @@ export class AdminService {
     if (!suggestion) {
       throw new NotFoundException('Etiket önerisi bulunamadı');
     }
+
+    this.lockService.assertCanActOnMeme(suggestion.memeId, adminUserId);
 
     if (suggestion.status !== RequestStatus.PENDING) {
       throw new BadRequestException('Bu etiket önerisi zaten işlenmiş');
@@ -393,16 +449,23 @@ export class AdminService {
       // 3. Update suggestion status to APPROVED
       await tx.suggestedTag.update({
         where: { id: suggestionId },
-        data: { status: RequestStatus.APPROVED },
+        data: {
+          status: RequestStatus.APPROVED,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
+        },
       });
     });
+
+    if (adminUserId) {
+      this.lockService.releaseLock(suggestion.memeId, adminUserId);
+    }
 
     return {
       message: `"${suggestion.tagName}" etiketi onaylandı ve meme'e başarıyla eklendi`,
     };
   }
 
-  async rejectSuggestedTag(suggestionId: string) {
+  async rejectSuggestedTag(suggestionId: string, adminUserId?: string) {
     const suggestion = await this.prisma.suggestedTag.findUnique({
       where: { id: suggestionId },
     });
@@ -411,14 +474,23 @@ export class AdminService {
       throw new NotFoundException('Etiket önerisi bulunamadı');
     }
 
+    this.lockService.assertCanActOnMeme(suggestion.memeId, adminUserId);
+
     if (suggestion.status !== RequestStatus.PENDING) {
       throw new BadRequestException('Bu etiket önerisi zaten işlenmiş');
     }
 
     await this.prisma.suggestedTag.update({
       where: { id: suggestionId },
-      data: { status: RequestStatus.REJECTED },
+      data: {
+        status: RequestStatus.REJECTED,
+        ...(adminUserId ? { reviewedById: adminUserId } : {}),
+      },
     });
+
+    if (adminUserId) {
+      this.lockService.releaseLock(suggestion.memeId, adminUserId);
+    }
 
     return { message: 'Etiket önerisi reddedildi' };
   }
@@ -457,6 +529,7 @@ export class AdminService {
 
     return reports.map((r) => ({
       ...r,
+      lockedBy: this.lockService.getLock(r.memeId),
       meme: {
         id: r.meme.id,
         title: r.meme.title,
@@ -473,6 +546,7 @@ export class AdminService {
     reportId: string,
     status: ReportStatus,
     dismissReason?: string,
+    adminUserId?: string,
   ) {
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
@@ -481,6 +555,8 @@ export class AdminService {
     if (!report) {
       throw new NotFoundException('Şikayet bulunamadı');
     }
+
+    this.lockService.assertCanActOnMeme(report.memeId, adminUserId);
 
     const updatedDescription = dismissReason
       ? `${report.description ? report.description + ' | ' : ''}[Geçersiz Sayılma Sebebi: ${dismissReason}]`
@@ -491,8 +567,13 @@ export class AdminService {
       data: {
         status,
         description: updatedDescription,
+        ...(adminUserId ? { reviewedById: adminUserId } : {}),
       },
     });
+
+    if (adminUserId) {
+      this.lockService.releaseLock(report.memeId, adminUserId);
+    }
 
     return {
       message: `Şikayet durumu "${status}" olarak güncellendi`,
@@ -500,7 +581,7 @@ export class AdminService {
     };
   }
 
-  async removeReportedMeme(reportId: string) {
+  async removeReportedMeme(reportId: string, adminUserId?: string) {
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
       include: { meme: true },
@@ -509,6 +590,8 @@ export class AdminService {
     if (!report) {
       throw new NotFoundException('Şikayet bulunamadı');
     }
+
+    this.lockService.assertCanActOnMeme(report.memeId, adminUserId);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.meme.update({
@@ -522,6 +605,7 @@ export class AdminService {
         data: {
           status: ReportStatus.RESOLVED,
           description: updatedDescription,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
         },
       });
 
@@ -531,7 +615,10 @@ export class AdminService {
           status: ReportStatus.PENDING,
           id: { not: reportId },
         },
-        data: { status: ReportStatus.RESOLVED },
+        data: {
+          status: ReportStatus.RESOLVED,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
+        },
       });
 
       if (report.meme?.uploaderId) {
@@ -548,12 +635,16 @@ export class AdminService {
       }
     });
 
+    if (adminUserId) {
+      this.lockService.releaseLock(report.memeId, adminUserId);
+    }
+
     return {
       message: 'Meme yayından kaldırıldı ve şikayet çözüldü olarak kapatıldı.',
     };
   }
 
-  async banReportedUser(reportId: string) {
+  async banReportedUser(reportId: string, adminUserId?: string) {
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
       include: {
@@ -570,6 +661,8 @@ export class AdminService {
     if (!report) {
       throw new NotFoundException('Şikayet bulunamadı');
     }
+
+    this.lockService.assertCanActOnMeme(report.memeId, adminUserId);
 
     const uploader = report.meme?.uploader;
     if (uploader && (uploader.role === Role.ADMIN || uploader.role === Role.CEO)) {
@@ -600,6 +693,7 @@ export class AdminService {
         data: {
           status: ReportStatus.RESOLVED,
           description: updatedDescription,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
         },
       });
 
@@ -609,9 +703,16 @@ export class AdminService {
           status: ReportStatus.PENDING,
           id: { not: reportId },
         },
-        data: { status: ReportStatus.RESOLVED },
+        data: {
+          status: ReportStatus.RESOLVED,
+          ...(adminUserId ? { reviewedById: adminUserId } : {}),
+        },
       });
     });
+
+    if (adminUserId) {
+      this.lockService.releaseLock(report.memeId, adminUserId);
+    }
 
     return {
       message: 'Kullanıcı yasaklandı ve şikayet edilen içerik yayından kaldırıldı.',
@@ -625,6 +726,7 @@ export class AdminService {
     dto: { title?: string; tags?: string[] },
     adminUserId?: string,
   ) {
+    this.lockService.assertCanActOnMeme(memeId, adminUserId);
     const meme = await this.prisma.meme.findUnique({
       where: { id: memeId },
       include: { tags: { include: { tag: true } } },
@@ -687,6 +789,7 @@ export class AdminService {
               data: {
                 memeId,
                 userId: adminUserId,
+                reviewedById: adminUserId,
                 tagName,
                 status: RequestStatus.APPROVED,
               },
@@ -698,11 +801,16 @@ export class AdminService {
           data: {
             memeId,
             userId: adminUserId,
+            reviewedById: adminUserId,
             tagName: `✏️ Başlık: ${nextTitle.slice(0, 36)}`,
             status: RequestStatus.APPROVED,
           },
         });
       }
+    }
+
+    if (adminUserId) {
+      this.lockService.releaseLock(memeId, adminUserId);
     }
 
     return this.prisma.meme.findUnique({
@@ -721,6 +829,7 @@ export class AdminService {
     dto: { reason: string; note?: string },
     adminUserId: string,
   ) {
+    this.lockService.assertCanActOnMeme(memeId, adminUserId);
     const cleanReason = (dto?.reason || '').trim();
     if (!cleanReason) {
       throw new BadRequestException('Silme sebebi seçilmesi zorunludur');
@@ -748,6 +857,7 @@ export class AdminService {
         data: {
           memeId,
           userId: adminUserId,
+          reviewedById: adminUserId,
           reason: cleanReason,
           note: cleanNote,
           status: RequestStatus.APPROVED,
@@ -756,12 +866,18 @@ export class AdminService {
 
       await tx.memeDeleteRequest.updateMany({
         where: { memeId, status: RequestStatus.PENDING },
-        data: { status: RequestStatus.APPROVED },
+        data: {
+          status: RequestStatus.APPROVED,
+          reviewedById: adminUserId,
+        },
       });
 
       await tx.report.updateMany({
         where: { memeId, status: ReportStatus.PENDING },
-        data: { status: ReportStatus.RESOLVED },
+        data: {
+          status: ReportStatus.RESOLVED,
+          reviewedById: adminUserId,
+        },
       });
 
       if (meme.uploaderId && meme.uploaderId !== adminUserId) {
@@ -775,6 +891,8 @@ export class AdminService {
         });
       }
     });
+
+    this.lockService.releaseLock(memeId, adminUserId);
 
     return {
       message: 'Meme yayından kaldırıldı ve yönetici geçmişine kaydedildi.',
@@ -829,12 +947,19 @@ export class AdminService {
 
   // ==================== ADMIN HISTORY ====================
 
-  async getHistory(userRole: Role = Role.CEO, rawPermissions?: unknown) {
+  async getHistory(
+    adminUserId: string,
+    userRole: Role = Role.CEO,
+    rawPermissions?: unknown,
+  ) {
     const perms = resolveAdminPermissions(userRole, rawPermissions);
     const [deletedMemes, addedTags, reportsHistory, approvedMemes] = await Promise.all([
       perms.manageDeletes
         ? this.prisma.memeDeleteRequest.findMany({
-        where: { status: RequestStatus.APPROVED },
+        where: {
+          status: RequestStatus.APPROVED,
+          reviewedById: adminUserId,
+        },
         orderBy: { updatedAt: 'desc' },
         include: {
           meme: {
@@ -860,6 +985,7 @@ export class AdminService {
         ? this.prisma.suggestedTag.findMany({
         where: {
           status: { in: [RequestStatus.APPROVED, RequestStatus.REJECTED] },
+          reviewedById: adminUserId,
         },
         orderBy: { updatedAt: 'desc' },
         include: {
@@ -885,6 +1011,7 @@ export class AdminService {
         ? this.prisma.report.findMany({
         where: {
           status: { in: [ReportStatus.RESOLVED, ReportStatus.DISMISSED] },
+          reviewedById: adminUserId,
         },
         orderBy: { updatedAt: 'desc' },
         include: {
@@ -908,8 +1035,11 @@ export class AdminService {
         : Promise.resolve([]),
       perms.manageUploads
         ? this.prisma.meme.findMany({
-        where: { status: MemeStatus.ACTIVE },
-        orderBy: { createdAt: 'desc' },
+        where: {
+          status: MemeStatus.ACTIVE,
+          approvedById: adminUserId,
+        },
+        orderBy: { updatedAt: 'desc' },
         take: 15,
         include: {
           uploader: {
@@ -937,7 +1067,7 @@ export class AdminService {
         mediaUrl: m.mediaUrl,
         thumbnailUrl: m.thumbnailUrl || null,
         uploader: m.uploader,
-        approvedAt: m.createdAt,
+        approvedAt: m.updatedAt,
         tags: m.tags.map((t) => t.tag.name),
       })),
     };

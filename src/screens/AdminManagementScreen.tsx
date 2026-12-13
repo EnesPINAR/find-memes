@@ -150,6 +150,60 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     }
   }, [visibleTabs, activeTab]);
 
+  // Meme moderation lock management (acquire before opening edit/reject/dismiss modals, renew every 30s, release on close/unmount)
+  const lockedMemeIdRef = useRef<string | null>(null);
+  const lockedActionRef = useRef<string>('moderasyon');
+  const lockHeartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const releaseActiveMemeLock = useCallback(() => {
+    if (lockHeartbeatRef.current) {
+      clearInterval(lockHeartbeatRef.current);
+      lockHeartbeatRef.current = null;
+    }
+    const activeId = lockedMemeIdRef.current;
+    lockedMemeIdRef.current = null;
+    if (activeId) {
+      adminApi.releaseMemeLock(activeId).catch(() => {});
+    }
+  }, []);
+
+  const tryAcquireMemeLock = useCallback(
+    async (memeId: string, action: string): Promise<boolean> => {
+      try {
+        await adminApi.acquireMemeLock(memeId, action);
+        if (lockedMemeIdRef.current && lockedMemeIdRef.current !== memeId) {
+          adminApi.releaseMemeLock(lockedMemeIdRef.current).catch(() => {});
+        }
+        lockedMemeIdRef.current = memeId;
+        lockedActionRef.current = action;
+        if (lockHeartbeatRef.current) {
+          clearInterval(lockHeartbeatRef.current);
+        }
+        lockHeartbeatRef.current = setInterval(() => {
+          if (lockedMemeIdRef.current) {
+            adminApi
+              .acquireMemeLock(lockedMemeIdRef.current, lockedActionRef.current)
+              .catch(() => {});
+          }
+        }, 30_000);
+        return true;
+      } catch (err: any) {
+        Alert.alert(
+          'Meme Kilitli 🔒',
+          err?.message || 'Bu meme şu anda başka bir yönetici tarafından işleniyor.'
+        );
+        return false;
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      releaseActiveMemeLock();
+    };
+  }, [releaseActiveMemeLock]);
+
   const segmentedTabs = useMemo<CartoonSegmentedTabItem<AdminTab>[]>(
     () =>
       visibleTabs.map((tabKey) => {
@@ -274,7 +328,12 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
 
   // ==================== TAB 1 ACTIONS (UPLOAD REQUESTS) ====================
 
-  const handleOpenEditUpload = (item: AdminPendingMeme) => {
+  const handleOpenEditUpload = async (item: AdminPendingMeme) => {
+    const ok = await tryAcquireMemeLock(item.id, 'düzenleme');
+    if (!ok) {
+      loadAdminData();
+      return;
+    }
     setEditingUpload(item);
     setEditUploadTitle(item.title);
     setEditUploadTags([...item.tags]);
@@ -360,7 +419,12 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     ]);
   };
 
-  const handleRejectUpload = (id: string, title: string) => {
+  const handleRejectUpload = async (id: string, title: string) => {
+    const ok = await tryAcquireMemeLock(id, 'reddetme');
+    if (!ok) {
+      loadAdminData();
+      return;
+    }
     setRejectMemeTarget({ id, title });
     setSelectedRejectReason(REJECT_MEME_REASON_OPTIONS[0]);
     setCustomRejectNote('');
@@ -477,7 +541,12 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
 
   // ==================== TAB 4 ACTIONS (REPORTS & EDIT) ====================
 
-  const handleOpenEditReport = (rep: AdminReport) => {
+  const handleOpenEditReport = async (rep: AdminReport) => {
+    const ok = await tryAcquireMemeLock(rep.meme.id, 'rapor düzenleme');
+    if (!ok) {
+      loadAdminData();
+      return;
+    }
     setEditingReport(rep);
     setEditReportTitle(rep.meme.title);
     setEditReportTags([...(rep.meme.tags || [])]);
@@ -618,7 +687,12 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     );
   };
 
-  const handleOpenDismissModal = (rep: AdminReport) => {
+  const handleOpenDismissModal = async (rep: AdminReport) => {
+    const ok = await tryAcquireMemeLock(rep.meme.id, 'rapor kapatma');
+    if (!ok) {
+      loadAdminData();
+      return;
+    }
     setDismissReportTarget(rep);
     setSelectedDismissReason(DISMISS_REASON_OPTIONS[0]);
     setCustomDismissNote('');
@@ -772,6 +846,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           <AdminUploadRequestsTab
             items={pendingUploads}
             actionInProgressId={actionInProgressId}
+            currentAdminId={currentUser?.id}
             onOpenFullscreen={setFullscreenMedia}
             onEdit={handleOpenEditUpload}
             onApprove={handleApproveUpload}
@@ -784,6 +859,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           <AdminDeleteRequestsTab
             items={deleteRequests}
             actionInProgressId={actionInProgressId}
+            currentAdminId={currentUser?.id}
             onOpenFullscreen={setFullscreenMedia}
             onApprove={handleApproveDelete}
             onReject={handleRejectDelete}
@@ -795,6 +871,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           <AdminSuggestedTagsTab
             items={suggestedTags}
             actionInProgressId={actionInProgressId}
+            currentAdminId={currentUser?.id}
             onOpenFullscreen={setFullscreenMedia}
             onApprove={handleApproveTag}
             onReject={handleRejectTag}
@@ -806,6 +883,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
           <AdminReportsTab
             items={reports}
             actionInProgressId={actionInProgressId}
+            currentAdminId={currentUser?.id}
             onOpenFullscreen={setFullscreenMedia}
             onEdit={handleOpenEditReport}
             onRemoveMeme={handleRemoveReportedMeme}
@@ -843,7 +921,10 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         saveAndApproveLabel="Kaydet & Onayla 🚀"
         onSaveOnly={() => handleSaveUploadEdit(false)}
         onSaveAndApprove={() => handleSaveUploadEdit(true)}
-        onClose={() => setEditingUpload(null)}
+        onClose={() => {
+          setEditingUpload(null);
+          releaseActiveMemeLock();
+        }}
       />
 
       {/* EDIT REPORTED MEME MODAL (TAB 4) */}
@@ -868,7 +949,10 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         saveAndApproveLabel="Kaydet & Çözüldü ✅"
         onSaveOnly={() => handleSaveReportEdit(false)}
         onSaveAndApprove={() => handleSaveReportEdit(true)}
-        onClose={() => setEditingReport(null)}
+        onClose={() => {
+          setEditingReport(null);
+          releaseActiveMemeLock();
+        }}
       />
 
       {/* DISMISS REPORT REASON MODAL (TAB 4) */}
@@ -880,7 +964,10 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         onChangeCustomNote={setCustomDismissNote}
         isDismissing={isDismissingReport}
         onConfirm={handleConfirmDismiss}
-        onClose={() => setDismissReportTarget(null)}
+        onClose={() => {
+          setDismissReportTarget(null);
+          releaseActiveMemeLock();
+        }}
       />
 
       {/* REJECT PENDING MEME REASON MODAL (TAB 1) */}
@@ -893,7 +980,10 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         onChangeCustomNote={setCustomRejectNote}
         isRejecting={isRejectingMeme}
         onConfirm={handleConfirmRejectUpload}
-        onClose={() => setRejectMemeTarget(null)}
+        onClose={() => {
+          setRejectMemeTarget(null);
+          releaseActiveMemeLock();
+        }}
       />
 
       {/* CEO: CREATE ADMIN ACCOUNT & MANAGE PERMISSIONS MODALS */}

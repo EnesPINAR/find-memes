@@ -248,10 +248,11 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
   }, [activeMemes, getPinHeight]);
 
   const handleOpenMeme = (meme: MemeItem) => {
-    setActiveMeme(meme);
-    setDetailSlideIndex(0);
-    setDetailVisible(true);
-    trackMemeDetailOpenAndMaybeShowAd();
+    trackMemeDetailOpenAndMaybeShowAd(() => {
+      setActiveMeme(meme);
+      setDetailSlideIndex(0);
+      setDetailVisible(true);
+    });
   };
 
   const handleRateMeme = async (memeId: string, rating: number) => {

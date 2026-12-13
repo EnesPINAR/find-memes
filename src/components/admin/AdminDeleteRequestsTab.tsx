@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
-import { CheckCircle2, Clock, MessageSquare, User } from 'lucide-react-native';
+import { CheckCircle2, Clock, Lock, MessageSquare, User } from 'lucide-react-native';
 import { CartoonCard, CartoonButton } from '../cartoon/CartoonUI';
 import { AdminDeleteRequest } from '../../services/api';
 import { AdminMediaThumbnail, AdminFullscreenMediaPayload } from './AdminMediaThumbnail';
@@ -9,6 +9,7 @@ import { adminCardStyles, formatAdminDate } from './adminCardStyles';
 interface AdminDeleteRequestsTabProps {
   items: AdminDeleteRequest[];
   actionInProgressId: string | null;
+  currentAdminId?: string;
   onOpenFullscreen: (media: AdminFullscreenMediaPayload) => void;
   onApprove: (req: AdminDeleteRequest) => void;
   onReject: (req: AdminDeleteRequest) => void;
@@ -17,6 +18,7 @@ interface AdminDeleteRequestsTabProps {
 export const AdminDeleteRequestsTab: React.FC<AdminDeleteRequestsTabProps> = ({
   items,
   actionInProgressId,
+  currentAdminId,
   onOpenFullscreen,
   onApprove,
   onReject,
@@ -32,7 +34,11 @@ export const AdminDeleteRequestsTab: React.FC<AdminDeleteRequestsTabProps> = ({
           </Text>
         </View>
       ) : (
-        items.map((req) => (
+        items.map((req) => {
+          const isLockedByOther = Boolean(
+            req.lockedBy && req.lockedBy.adminId !== currentAdminId
+          );
+          return (
           <CartoonCard
             key={req.id}
             borderRadius={20}
@@ -71,6 +77,14 @@ export const AdminDeleteRequestsTab: React.FC<AdminDeleteRequestsTabProps> = ({
               </View>
             </View>
 
+            {isLockedByOther && req.lockedBy ? (
+              <View style={adminCardStyles.lockBanner}>
+                <Lock size={14} color="#92400E" strokeWidth={2.6} />
+                <Text style={adminCardStyles.lockBannerText}>
+                  Bu meme şu anda @{req.lockedBy.username} tarafından işleniyor ({req.lockedBy.action}).
+                </Text>
+              </View>
+            ) : (
             <View style={adminCardStyles.actionButtonsRow}>
               {actionInProgressId === req.id ? (
                 <ActivityIndicator size="small" color="#000000" style={{ flex: 1 }} />
@@ -101,8 +115,10 @@ export const AdminDeleteRequestsTab: React.FC<AdminDeleteRequestsTabProps> = ({
                 </>
               )}
             </View>
+            )}
           </CartoonCard>
-        ))
+          );
+        })
       )}
     </View>
   );

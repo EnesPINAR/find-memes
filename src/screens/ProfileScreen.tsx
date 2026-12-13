@@ -149,7 +149,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   // User Profile Identity State
-  const [fullName, setFullName] = useState(currentUser?.fullName || 'Enes Pınar');
+  const [fullName, setFullName] = useState(currentUser?.fullName || 'Kullanıcı');
   const [bioText, setBioText] = useState(
     currentUser?.bio || 'Her duruma uygun bir meme mutlaka vardır 🎯 Favori meme koleksiyonum ve kendi yüklediklerim.'
   );
@@ -779,9 +779,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleOpenMemeDetail = (meme: MemeItem) => {
-    setSelectedMeme(meme);
-    setDetailModalVisible(true);
-    trackMemeDetailOpenAndMaybeShowAd();
+    if (meme.status === 'PENDING') {
+      setSelectedMeme(meme);
+      setDetailModalVisible(true);
+      return;
+    }
+    trackMemeDetailOpenAndMaybeShowAd(() => {
+      setSelectedMeme(meme);
+      setDetailModalVisible(true);
+    });
   };
 
   const handleRateMeme = async (memeId: string, newRating: number) => {

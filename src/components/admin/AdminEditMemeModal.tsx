@@ -4,6 +4,7 @@ import {
   Text,
   TextInput,
   Pressable,
+  ScrollView,
   Modal,
   StyleSheet,
   KeyboardAvoidingView,
@@ -124,22 +125,30 @@ export const AdminEditMemeModal: React.FC<AdminEditMemeModalProps> = ({
 
               {/* Tags Management */}
               <Text style={styles.inputSectionLabel}>{tagsLabel}</Text>
-              <View style={styles.tagChipsWrap}>
-                {tags.map((tag) => (
-                  <View key={tag} style={styles.tagChipEditable}>
-                    <Text style={styles.tagChipEditableText}>#{tag}</Text>
-                    <Pressable
-                      onPress={() => onRemoveTag(tag)}
-                      style={styles.tagChipRemoveBtn}
-                    >
-                      <X size={12} color="#B91C1C" strokeWidth={3} />
-                    </Pressable>
-                  </View>
-                ))}
-                {tags.length === 0 && (
-                  <Text style={styles.noTagsNote}>{emptyTagsText}</Text>
-                )}
-              </View>
+              {tags.length === 0 ? (
+                <Text style={styles.noTagsNote}>{emptyTagsText}</Text>
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.tagChipsScroll}
+                  contentContainerStyle={styles.tagChipsScrollContent}
+                >
+                  {tags.map((tag) => (
+                    <View key={tag} style={styles.tagChipEditable}>
+                      <Text style={styles.tagChipEditableText} numberOfLines={1}>
+                        #{tag}
+                      </Text>
+                      <Pressable
+                        onPress={() => onRemoveTag(tag)}
+                        style={styles.tagChipRemoveBtn}
+                      >
+                        <X size={12} color="#B91C1C" strokeWidth={3} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
 
               {/* Add New Tag Row */}
               <View style={styles.addTagRow}>
@@ -153,6 +162,8 @@ export const AdminEditMemeModal: React.FC<AdminEditMemeModalProps> = ({
                     style={styles.textInputField}
                     onSubmitEditing={onAddTag}
                     autoCapitalize="none"
+                    multiline={false}
+                    numberOfLines={1}
                   />
                 </View>
                 <CartoonButton
@@ -308,13 +319,17 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginRight: 4,
   },
-  tagChipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  tagChipsScroll: {
+    width: '100%',
+    maxHeight: 46,
+    flexGrow: 0,
     marginVertical: 4,
-    minHeight: 32,
+  },
+  tagChipsScrollContent: {
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
+    paddingRight: 8,
   },
   tagChipEditable: {
     flexDirection: 'row',

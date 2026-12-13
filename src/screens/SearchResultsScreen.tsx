@@ -399,7 +399,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
           <CartoonSearchInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Ornek arama"
+            placeholder="Meme veya etiket ara..."
             returnKeyType="search"
             onSubmitEditing={handleSearchSubmit}
             rightElement={
@@ -483,8 +483,7 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
                 isSaved={savedMemeIds.includes(effectiveBest.id)}
                 isPaused={fullscreenVisible}
                 onOpenFullscreen={() => {
-                  setFullscreenVisible(true);
-                  trackMemeDetailOpenAndMaybeShowAd();
+                  trackMemeDetailOpenAndMaybeShowAd(() => setFullscreenVisible(true));
                 }}
                 onOpenReport={handleOpenReportModal}
                 onRate={(score) => {

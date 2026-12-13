@@ -455,6 +455,8 @@ export const SuggestTagModal: React.FC<SuggestTagModalProps> = ({
                     placeholderTextColor="#777777"
                     style={styles.suggestTextInput}
                     returnKeyType="done"
+                    multiline={false}
+                    numberOfLines={1}
                   />
                 </View>
 

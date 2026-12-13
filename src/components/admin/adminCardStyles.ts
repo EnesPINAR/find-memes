@@ -228,4 +228,22 @@ export const adminCardStyles = StyleSheet.create({
     fontSize: 11.5,
     textAlign: 'center',
   },
+  lockBanner: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 2,
+    borderColor: '#D97706',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  lockBannerText: {
+    flex: 1,
+    ...CARTOON_FONTS.bold,
+    fontSize: 12,
+    color: '#92400E',
+  },
 });

@@ -193,7 +193,7 @@ export class StorageService implements IStorageService {
     try {
       fs.writeFileSync(tmpIn, file.buffer);
 
-      // 1. Transcode to 720p H.264 MP4 with faststart & max 60s
+      // 1. Transcode to 720p H.264 MP4 with faststart & max 180s
       try {
         await execFileAsync(
           ffmpegPath,
@@ -202,7 +202,7 @@ export class StorageService implements IStorageService {
             '-i',
             tmpIn,
             '-t',
-            '60',
+            '180',
             '-vf',
             "scale='min(720,iw)':-2",
             '-c:v',
@@ -221,7 +221,7 @@ export class StorageService implements IStorageService {
             '+faststart',
             tmpOut,
           ],
-          { timeout: 60000 },
+          { timeout: 90000 },
         );
 
         if (fs.existsSync(tmpOut)) {
