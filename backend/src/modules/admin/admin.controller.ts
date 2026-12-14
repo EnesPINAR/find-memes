@@ -19,6 +19,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
+import { CeoAnalyticsService } from './ceo-analytics.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminPermissionsDto } from './dto/update-admin-permissions.dto';
@@ -43,7 +44,10 @@ import { Role, RequestStatus, ReportStatus } from '@prisma/client';
 @Roles(Role.ADMIN, Role.CEO)
 @ApiBearerAuth()
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly ceoAnalyticsService: CeoAnalyticsService,
+  ) {}
 
   @Get('stats')
   @ApiOperation({ summary: 'Admin genel istatistikleri ve kuyruk sayıları' })
@@ -279,6 +283,14 @@ export class AdminController {
   @ApiResponse({ status: 201, description: 'Yeni admin hesabı oluşturuldu' })
   async createAdminAccount(@Body() dto: CreateAdminDto) {
     return this.adminService.createAdminAccount(dto);
+  }
+
+  @Get('ceo-analytics')
+  @Roles(Role.CEO)
+  @ApiOperation({ summary: 'CEO kullanıcı istatistikleri ve kullanım alışkanlıkları (Sadece CEO)' })
+  @ApiResponse({ status: 200, description: 'CEO analitik verileri' })
+  async getCeoAnalytics(@Query('days') days?: string) {
+    return this.ceoAnalyticsService.getAnalytics(days ? Number(days) : 30);
   }
 
   @Patch('admins/:id/permissions')

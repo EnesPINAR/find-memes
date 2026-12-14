@@ -1,10 +1,33 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
-import { Search, PlusCircle, Compass, UserCircle, ShieldAlert } from 'lucide-react-native';
+import {
+  Search,
+  PlusCircle,
+  Compass,
+  UserCircle,
+  ShieldAlert,
+  BarChart3,
+} from 'lucide-react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { CARTOON_COLORS, CartoonCornerGloss } from './cartoon/CartoonUI';
 
-export type TabType = 'search' | 'detective' | 'add' | 'explore' | 'profile' | 'admin_manage';
+export type TabType =
+  | 'search'
+  | 'detective'
+  | 'add'
+  | 'explore'
+  | 'profile'
+  | 'admin_manage'
+  | 'ceo_analytics';
+
+let globalIsCeo = false;
+const ceoModeListeners = new Set<() => void>();
+
+export function setBottomNavCeoMode(isCeo: boolean): void {
+  if (globalIsCeo === isCeo) return;
+  globalIsCeo = isCeo;
+  ceoModeListeners.forEach((listener) => listener());
+}
 
 const DetectiveCircleIcon: React.FC<{
   size?: number;
@@ -49,14 +72,28 @@ interface BottomNavBarProps {
   activeTab?: TabType;
   onTabPress: (tab: TabType) => void;
   isAdmin?: boolean;
+  isCeo?: boolean;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   activeTab = 'search',
   onTabPress,
   isAdmin = false,
+  isCeo,
 }) => {
   const [pressedTab, setPressedTab] = useState<TabType | null>(null);
+  const [syncedIsCeo, setSyncedIsCeo] = useState(globalIsCeo);
+
+  useEffect(() => {
+    setSyncedIsCeo(globalIsCeo);
+    const onChange = () => setSyncedIsCeo(globalIsCeo);
+    ceoModeListeners.add(onChange);
+    return () => {
+      ceoModeListeners.delete(onChange);
+    };
+  }, []);
+
+  const effectiveIsCeo = isCeo ?? syncedIsCeo;
 
   const tabItems = [
     { id: 'search' as TabType, color: CARTOON_COLORS.yellow, Icon: Search },
@@ -64,9 +101,14 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     isAdmin
       ? { id: 'admin_manage' as TabType, color: CARTOON_COLORS.orange, Icon: ShieldAlert }
       : { id: 'add' as TabType, color: CARTOON_COLORS.green, Icon: PlusCircle },
+    ...(effectiveIsCeo
+      ? [{ id: 'ceo_analytics' as TabType, color: CARTOON_COLORS.green, Icon: BarChart3 }]
+      : []),
     { id: 'explore' as TabType, color: CARTOON_COLORS.cyan, Icon: Compass },
     { id: 'profile' as TabType, color: CARTOON_COLORS.pink, Icon: UserCircle },
   ];
+
+  const isCompact = tabItems.length > 5;
 
   return (
     <View style={styles.container}>
@@ -75,7 +117,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         <View style={styles.barShadow} />
 
         {/* Main Cartoon Capsule Nav Bar */}
-        <View style={styles.pillBar}>
+        <View style={[styles.pillBar, isCompact && styles.pillBarCompact]}>
           <CartoonCornerGloss size="lg" top={4} left={8} />
           {tabItems.map(({ id, color, Icon }) => {
             const isActive = activeTab === id;
@@ -92,6 +134,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 <View
                   style={[
                     styles.iconBadge,
+                    isCompact && styles.iconBadgeCompact,
                     isActive && {
                       backgroundColor: color,
                       borderWidth: 2.5,
@@ -104,7 +147,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 >
                   {isActive && <CartoonCornerGloss size="sm" top={2} left={3} />}
                   <Icon
-                    size={25}
+                    size={isCompact ? 21 : 25}
                     color="#000000"
                     strokeWidth={2.5}
                   />
@@ -155,6 +198,9 @@ const styles = StyleSheet.create({
     borderColor: '#000000',
     paddingHorizontal: 8,
   },
+  pillBarCompact: {
+    paddingHorizontal: 6,
+  },
   tabTouch: {
     flex: 1,
     alignItems: 'center',
@@ -167,5 +213,10 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconBadgeCompact: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
 });

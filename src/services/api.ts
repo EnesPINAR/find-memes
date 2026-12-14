@@ -1039,9 +1039,68 @@ export interface AdminHistory {
   }[];
 }
 
+export interface CeoAnalyticsResponse {
+  rangeDays: 7 | 30 | 90;
+  generatedAt: string;
+  overview: {
+    totalUsers: number;
+    activeUsers: number;
+    inactiveUsers: number;
+    activeSessionUsers: number;
+    newUsersToday: number;
+    newUsers7d: number;
+    newUsersRange: number;
+    notificationsEnabledCount: number;
+    notificationsEnabledPct: number;
+    totalActiveMemes: number;
+    pendingMemes: number;
+    totalRatings: number;
+    totalSaves: number;
+    totalInteractions: number;
+    avgRatingScore: number;
+    totalDetectiveRequests: number;
+    totalDetectiveSuggestions: number;
+    totalTagSuggestions: number;
+    totalReports: number;
+    totalBlocks: number;
+  };
+  habits: {
+    peakHourLabel: string;
+    peakDayLabel: string;
+    hourlyBuckets: { label: string; count: number }[];
+    weekdayBuckets: { label: string; fullLabel: string; count: number }[];
+    dailyTrend: { date: string; label: string; newUsers: number; actions: number }[];
+    mediaBreakdown: { image: number; video: number; carousel: number };
+    ratingDistribution: { score: number; count: number }[];
+    perUserAverages: {
+      uploadsPerUser: number;
+      ratingsPerUser: number;
+      savesPerUser: number;
+    };
+  };
+  topTags: { name: string; count: number }[];
+  topUsers: {
+    id: string;
+    username: string;
+    fullName: string;
+    avatarEmoji?: string;
+    avatarBg?: string;
+    role: string;
+    uploaded: number;
+    ratings: number;
+    saves: number;
+    detective: number;
+    activityScore: number;
+  }[];
+}
+
 export const adminApi = {
   async getStats(): Promise<AdminStats> {
     return request<AdminStats>('/api/admin/stats');
+  },
+
+  async getCeoAnalytics(days: 7 | 30 | 90 = 30): Promise<CeoAnalyticsResponse> {
+    return request<CeoAnalyticsResponse>(`/api/admin/ceo-analytics?days=${days}`);
   },
 
   async getPendingMemes(): Promise<AdminPendingMeme[]> {

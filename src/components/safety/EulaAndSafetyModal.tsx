@@ -121,7 +121,25 @@ export const EulaAndSafetyModal: React.FC<EulaAndSafetyModalProps> = ({
               </View>
 
               <View style={styles.ruleBox}>
-                <Text style={styles.ruleTitle}>5. İletişim ve Bildirim</Text>
+                <Text style={styles.ruleTitle}>5. Toplanan Veriler ve Kullanım İstatistikleri</Text>
+                <Text style={styles.ruleText}>
+                  Uygulamayı kullandığınızda yalnızca hizmetin çalışması, hesap güvenliği ve
+                  uygulama içi istatistik/alışkanlık analizleri için şu veriler işlenir:{'\n'}
+                  • Hesap Bilgileri: Kullanıcı adı, isim-soyisim, e-posta adresi, profil/avatar
+                  tercihleri, bildirim ayarı ve tek cihaz oturum güvenliği için aktif oturum
+                  bilgisi.{'\n'}
+                  • Etkileşim ve Kullanım Verileri: Yüklediğiniz içerikler (tür ve etiketler),
+                  verdiğiniz yıldız puanları, kaydettiğiniz memeler, Meme Dedektifi
+                  talepleri/önerileri, etiket önerileri, şikayet/engelleme kayıtları ve bu
+                  işlemlerin gerçekleşme tarih/saatleri.{'\n'}
+                  Bu veriler yalnızca platform deneyimini iyileştirmek, topluluk güvenliğini
+                  sağlamak ve genel kullanım yoğunluğunu ölçmek için kullanılır; üçüncü taraflara
+                  satılmaz.
+                </Text>
+              </View>
+
+              <View style={styles.ruleBox}>
+                <Text style={styles.ruleTitle}>6. İletişim ve Bildirim</Text>
                 <Text style={styles.ruleText}>
                   Uygunsuz içerik veya güvenlik bildirimi için doğrudan bize ulaşabilirsiniz:
                 </Text>

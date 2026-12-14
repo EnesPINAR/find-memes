@@ -24,9 +24,10 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { PublicProfileScreen } from './src/screens/PublicProfileScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { AdminManagementScreen } from './src/screens/AdminManagementScreen';
+import { CeoAnalyticsScreen } from './src/screens/CeoAnalyticsScreen';
 import { MemeDetectiveScreen } from './src/screens/MemeDetectiveScreen';
 import { MemeDetectiveDetailScreen } from './src/screens/MemeDetectiveDetailScreen';
-import { TabType } from './src/components/BottomNavBar';
+import { TabType, setBottomNavCeoMode } from './src/components/BottomNavBar';
 import { MemeItem } from './src/types/meme';
 import { MemeRequestItem } from './src/types/memeRequest';
 import { MOCK_MEMES } from './src/data/mockMemes';
@@ -69,6 +70,7 @@ export type RootStackParamList = {
   PublicProfile: { username: string };
   Auth: undefined;
   AdminManagement: undefined;
+  CeoAnalytics: undefined;
   MemeDetective: undefined;
   MemeDetectiveDetail: { request: MemeRequestItem };
 };
@@ -159,6 +161,7 @@ export default function App() {
 
   useEffect(() => {
     setAdsDisabledForUser(isAdminOrCeo(currentUser?.role));
+    setBottomNavCeoMode(isCeoRole(currentUser?.role));
     if (currentUser?.id) {
       syncBlockedUsersFromBackend();
     }
@@ -178,6 +181,7 @@ export default function App() {
     setUnauthorizedSessionHandler((reason) => {
       setCurrentUser(null);
       setSavedMemeIds([]);
+      setBottomNavCeoMode(false);
       if (navigationRef.isReady()) {
         navigationRef.reset({ index: 0, routes: [{ name: 'Auth' }] });
       }
@@ -372,6 +376,10 @@ export default function App() {
       handleOpenAddMeme();
     } else if (tab === 'admin_manage') {
       navigationRef.navigate('AdminManagement');
+    } else if (tab === 'ceo_analytics') {
+      if (isCeoRole(currentUser?.role)) {
+        navigationRef.navigate('CeoAnalytics');
+      }
     } else if (tab === 'explore') {
       navigationRef.navigate('Explore');
     } else if (tab === 'profile') {
@@ -585,6 +593,16 @@ export default function App() {
                       prev ? { ...prev, ...profile } : profile
                     );
                   }}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="CeoAnalytics">
+              {(props) => (
+                <CeoAnalyticsScreen
+                  onBackToHome={() => props.navigation.goBack()}
+                  onTabPress={handleTabPress}
+                  onOpenUserProfile={handleOpenUserProfile}
                 />
               )}
             </Stack.Screen>
