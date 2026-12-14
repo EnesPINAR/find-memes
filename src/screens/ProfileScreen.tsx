@@ -53,6 +53,7 @@ import {
 import { ProfileSettingsModal } from '../components/profile/ProfileSettingsModal';
 import { EditProfileModal } from '../components/profile/EditProfileModal';
 import { ProfileMemeDetailModal } from '../components/profile/ProfileMemeDetailModal';
+import { ProfileBadgesShowcase } from '../components/profile/ProfileBadgesShowcase';
 import { BlockedUsersModal } from '../components/safety/BlockedUsersModal';
 import { SafetyContactModal } from '../components/safety/SafetyContactModal';
 import { MasonrySkeletonGrid } from '../components/cartoon/CartoonSkeleton';
@@ -82,6 +83,7 @@ import { MemeItem } from '../types/meme';
 
 import {
   UserProfile,
+  UserBadgeProgress,
   adminApi,
   AdminHistory,
   memesApi,
@@ -351,6 +353,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const isAdmin = isAdminOrCeo(currentUser?.role);
   const isCeo = isCeoRole(currentUser?.role);
+  const [userBadges, setUserBadges] = useState<UserBadgeProgress[]>(
+    currentUser?.badges || []
+  );
+
+  useEffect(() => {
+    if (currentUser?.badges) {
+      setUserBadges(currentUser.badges);
+    }
+  }, [currentUser?.badges]);
   const adminPermissions = useMemo(
     () => getEffectiveAdminPermissions(currentUser),
     [currentUser]
@@ -566,11 +577,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setIsLoadingCollections(true);
     }
     try {
-      const [upRes, stRes, svRes] = await Promise.all([
+      const [upRes, stRes, svRes, profileRes] = await Promise.all([
         usersApi.getUploadedMemes().catch(() => []),
         usersApi.getStarredMemes().catch(() => []),
         usersApi.getSavedMemes().catch(() => []),
+        usersApi.getProfile().catch(() => null),
       ]);
+      if (profileRes?.badges) {
+        setUserBadges(profileRes.badges);
+      }
       const normalizeList = (res: any): MemeItem[] => {
         const arr = Array.isArray(res) ? res : res?.data || [];
         return arr.map((m: any) => ({
@@ -609,6 +624,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     useCallback(() => {
       if (isAdmin) {
         fetchAdminHistory();
+        usersApi
+          .getProfile()
+          .then((profileRes) => {
+            if (profileRes?.badges) {
+              setUserBadges(profileRes.badges);
+            }
+          })
+          .catch(() => {});
       } else {
         fetchUserCollections();
       }
@@ -619,6 +642,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setIsRefreshingCollections(true);
     if (isAdmin) {
       fetchAdminHistory();
+      usersApi
+        .getProfile()
+        .then((profileRes) => {
+          if (profileRes?.badges) {
+            setUserBadges(profileRes.badges);
+          }
+        })
+        .catch(() => {});
     } else {
       fetchUserCollections();
     }
@@ -1319,6 +1350,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </Text>
             </View>
           </View>
+
+          {(!isAdmin || userBadges.some((b) => b.unlockedTier > 0)) && (
+            <ProfileBadgesShowcase
+              badges={userBadges}
+              isOwnProfile
+              ownerName={fullName}
+            />
+          )}
 
           {/* SwiftUI TabsPickerStyle Segmented Picker right below Bio (shared component) */}
           {(!isAdmin || visibleAdminTabs.length > 0) && (

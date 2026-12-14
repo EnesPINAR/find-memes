@@ -38,6 +38,7 @@ import {
   ProfileBgPattern,
   PROFILE_BG_THEMES,
 } from '../components/profile/ProfileCustomBackground';
+import { ProfileBadgesShowcase } from '../components/profile/ProfileBadgesShowcase';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
 import { ExploreDetailModal } from '../components/explore/ExploreDetailModal';
 import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenModal';
@@ -466,6 +467,12 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
             {profile?.bio ? (
               <Text style={styles.bioText}>{profile.bio}</Text>
             ) : null}
+
+            <ProfileBadgesShowcase
+              badges={profile?.badges || []}
+              isOwnProfile={false}
+              ownerName={profile?.fullName || cleanUsername}
+            />
 
             {/* Segmented Tabs: Eklenen / Yıldızlanan / Kaydedilen */}
             <View style={styles.tabsWrap}>

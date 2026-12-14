@@ -15,6 +15,7 @@ import { DeleteAccountDto } from './dto/delete-account.dto';
 import { MemeStatus, ReportStatus, RequestStatus, Role } from '@prisma/client';
 import { resolveAdminPermissions } from '../../common/constants/admin-permissions';
 import { assertCleanContent } from '../../common/utils/content-filter';
+import { computeUserBadges, UserBadgeProgress } from './user-badges.util';
 
 @Injectable()
 export class UsersService {
@@ -22,6 +23,45 @@ export class UsersService {
     private prisma: PrismaService,
     private memesService: MemesService,
   ) {}
+
+  private async getUserBadges(userId: string): Promise<UserBadgeProgress[]> {
+    const [
+      activeUploads,
+      approvedReports,
+      approvedTags,
+      solvedDetective,
+      activeRatings,
+      savedMemes,
+    ] = await Promise.all([
+      this.prisma.meme.count({
+        where: { uploaderId: userId, status: MemeStatus.ACTIVE },
+      }),
+      this.prisma.report.count({
+        where: { reporterId: userId, status: ReportStatus.RESOLVED },
+      }),
+      this.prisma.suggestedTag.count({
+        where: { userId, status: RequestStatus.APPROVED },
+      }),
+      this.prisma.detectiveSuggestion.count({
+        where: { userId, isCorrect: true },
+      }),
+      this.prisma.rating.count({
+        where: { userId, isActive: true },
+      }),
+      this.prisma.savedMeme.count({
+        where: { userId },
+      }),
+    ]);
+
+    return computeUserBadges({
+      activeUploads,
+      approvedReports,
+      approvedTags,
+      solvedDetective,
+      activeRatings,
+      savedMemes,
+    });
+  }
 
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -54,6 +94,8 @@ export class UsersService {
       throw new NotFoundException('Kullanıcı bulunamadı');
     }
 
+    const badges = await this.getUserBadges(userId);
+
     return {
       ...user,
       adminPermissions: resolveAdminPermissions(user.role, user.adminPermissions),
@@ -62,6 +104,7 @@ export class UsersService {
         starredCount: user._count.ratings,
         savedCount: user._count.savedMemes,
       },
+      badges,
     };
   }
 
@@ -348,6 +391,8 @@ export class UsersService {
       savedAt: s.createdAt,
     }));
 
+    const badges = await this.getUserBadges(user.id);
+
     return {
       ...user,
       stats: {
@@ -355,6 +400,7 @@ export class UsersService {
         starredCount: user._count.ratings,
         savedCount: user._count.savedMemes,
       },
+      badges,
       memes: uploadedMemes.map((m) => this.memesService.formatMeme(m)),
       starredMemes,
       savedMemes,

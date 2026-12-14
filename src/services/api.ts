@@ -519,6 +519,29 @@ export interface AdminAccountSummary {
   createdAt: string;
 }
 
+export interface UserBadgeTier {
+  tier: number;
+  tierName: 'Bronz' | 'Gümüş' | 'Altın' | 'Elmas';
+  target: number;
+  title: string;
+  color: string;
+  unlocked: boolean;
+}
+
+export interface UserBadgeProgress {
+  key: 'uploads' | 'reports' | 'tags' | 'detective' | 'ratings' | 'saves';
+  categoryTitle: string;
+  description: string;
+  emoji: string;
+  currentCount: number;
+  unlockedTier: number;
+  currentTitle: string;
+  currentTierName: string | null;
+  badgeColor: string;
+  nextTarget: number | null;
+  tiers: UserBadgeTier[];
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -537,6 +560,7 @@ export interface UserProfile {
     starredCount: number;
     savedCount: number;
   };
+  badges?: UserBadgeProgress[];
 }
 
 export const isAdminOrCeo = (role?: string | null): boolean =>
@@ -782,6 +806,7 @@ export interface PublicUserProfileResponse {
     starredCount?: number;
     savedCount?: number;
   };
+  badges?: UserBadgeProgress[];
   memes?: any[];
   starredMemes?: any[];
   savedMemes?: any[];

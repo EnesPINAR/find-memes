@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Alert, ActivityIndicator, Platform } from 'react-native';
+import { View, StyleSheet, Alert, ActivityIndicator, Platform, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { NavigationBar } from 'expo-navigation-bar';
 import { useFonts } from 'expo-font';
 import { Asset } from 'expo-asset';
 import { NavigationContainer, createNavigationContainerRef, DefaultTheme } from '@react-navigation/native';
@@ -89,6 +90,24 @@ export default function App() {
   // On Web, also inject Google Fonts CSS v2 with full latin-ext (Turkish) weights (600, 700, 800)
   useEffect(() => {
     initializeAds();
+    if (Platform.OS === 'android') {
+      const hideAndroidNavBar = () => {
+        try {
+          NavigationBar.setHidden(true);
+        } catch {
+          // ignore on unsupported runtimes
+        }
+      };
+      hideAndroidNavBar();
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          hideAndroidNavBar();
+        }
+      });
+      return () => {
+        sub.remove();
+      };
+    }
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const linkId = 'cartoon-turkish-fonts-link';
       if (!document.getElementById(linkId)) {
@@ -421,6 +440,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      {Platform.OS === 'android' ? <NavigationBar hidden /> : null}
       <IOSContainer>
         <NavigationContainer ref={navigationRef} theme={navTheme}>
           <Stack.Navigator
