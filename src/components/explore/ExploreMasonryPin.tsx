@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { MemeItem } from '../../types/meme';
 import { MemeMasonryCard } from '../cartoon/MemeMasonryCard';
 
@@ -9,19 +9,25 @@ interface ExploreMasonryPinProps {
   onPress: (meme: MemeItem) => void;
 }
 
-export const ExploreMasonryPin: React.FC<ExploreMasonryPinProps> = ({
+const ExploreMasonryPinComponent: React.FC<ExploreMasonryPinProps> = ({
   meme,
   cardHeight,
   avgRating,
   onPress,
 }) => {
+  const handlePress = useCallback(() => {
+    onPress(meme);
+  }, [onPress, meme]);
+
   return (
     <MemeMasonryCard
       meme={meme}
       cardHeight={cardHeight}
       avgRating={avgRating}
       theme="light"
-      onPress={() => onPress(meme)}
+      onPress={handlePress}
     />
   );
 };
+
+export const ExploreMasonryPin = React.memo(ExploreMasonryPinComponent);

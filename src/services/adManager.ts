@@ -1,6 +1,9 @@
 import { Platform, TurboModuleRegistry } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 
+// Geçici olarak 2 memede bir açılan geçiş reklamlarını kapatmak için false
+const INTERSTITIAL_ADS_ENABLED = false;
+
 let cachedAdsModule: any | null | undefined = undefined;
 let adsInitialized = false;
 let interstitialInstance: any = null;
@@ -89,6 +92,7 @@ export function getInterstitialAdUnitId(): string {
 }
 
 function loadNextInterstitial(): void {
+  if (!INTERSTITIAL_ADS_ENABLED) return;
   const ads = getAdsModule();
   if (!ads || isInterstitialLoading) return;
 
@@ -155,7 +159,7 @@ export function initializeAds(): void {
  * `<Modal>` transitions never collide with AdMob's full-screen presentation.
  */
 export function trackMemeDetailOpenAndMaybeShowAd(onAfterAd?: () => void): void {
-  if (!isAdsAvailable()) {
+  if (!INTERSTITIAL_ADS_ENABLED || !isAdsAvailable()) {
     onAfterAd?.();
     return;
   }

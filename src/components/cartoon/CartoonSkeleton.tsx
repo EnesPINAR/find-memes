@@ -73,6 +73,48 @@ function useSkeletonPulse(): Animated.Value {
   return pulse;
 }
 
+export const MasonrySkeletonCard: React.FC<{
+  height: number;
+  titleWidth?: `${number}%`;
+  theme?: 'light' | 'dark';
+}> = ({ height, titleWidth = '74%', theme = 'light' }) => {
+  const pulse = useSkeletonPulse();
+  const isDark = theme === 'dark';
+  const cardBg = isDark ? 'rgba(0, 0, 0, 0.12)' : '#EEF2F6';
+  const titleBg = isDark ? 'rgba(0, 0, 0, 0.16)' : '#E2E8F0';
+  const borderColor = isDark ? 'rgba(0, 0, 0, 0.16)' : 'rgba(15, 23, 42, 0.12)';
+  const shadowColor = isDark ? 'rgba(0, 0, 0, 0.10)' : 'rgba(15, 23, 42, 0.08)';
+
+  return (
+    <View style={styles.cardWrap}>
+      <View style={styles.cardMediaBox}>
+        <View
+          style={[styles.cardShadow, { backgroundColor: shadowColor }]}
+          pointerEvents="none"
+        />
+        <SkeletonBlock
+          width="100%"
+          height={height}
+          borderRadius={18}
+          bgColor={cardBg}
+          borderColor={borderColor}
+          pulse={pulse}
+        />
+      </View>
+      <SkeletonBlock
+        width={titleWidth}
+        height={14}
+        borderRadius={7}
+        bgColor={titleBg}
+        borderColor={borderColor}
+        borderWidth={1.5}
+        style={{ marginTop: 8 }}
+        pulse={pulse}
+      />
+    </View>
+  );
+};
+
 export const MasonrySkeletonGrid: React.FC<{
   theme?: 'light' | 'dark';
   count?: number;
@@ -311,7 +353,7 @@ const styles = StyleSheet.create({
   },
   cardWrap: {
     width: '100%',
-    marginBottom: 20,
+    marginBottom: 14,
   },
   cardMediaBox: {
     position: 'relative',

@@ -12,7 +12,7 @@ import {
   isAdsAvailable,
 } from '../../services/adManager';
 
-export const ExploreFeedAdCard: React.FC = () => {
+const ExploreFeedAdCardComponent: React.FC = () => {
   const [hasError, setHasError] = useState(false);
 
   if (!isAdsAvailable() || hasError) {
@@ -70,7 +70,8 @@ const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
     maxWidth: 366,
-    marginBottom: 16,
+    alignSelf: 'center',
+    marginBottom: 14,
   },
   cardWrapper: {
     width: '100%',
@@ -133,3 +134,5 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
 });
+
+export const ExploreFeedAdCard = React.memo(ExploreFeedAdCardComponent);

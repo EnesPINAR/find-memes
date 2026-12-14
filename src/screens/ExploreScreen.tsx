@@ -1,17 +1,16 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
-  ScrollView,
+  FlatList,
   Image,
   Platform,
   useWindowDimensions,
   Share,
   Alert,
   RefreshControl,
-  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -27,7 +26,7 @@ import {
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { PopularTagsBar } from '../components/cartoon/PopularTagsBar';
-import { MasonrySkeletonGrid } from '../components/cartoon/CartoonSkeleton';
+import { MasonrySkeletonGrid, MasonrySkeletonCard } from '../components/cartoon/CartoonSkeleton';
 import { ExploreMasonryPin } from '../components/explore/ExploreMasonryPin';
 import { ExploreDetailModal } from '../components/explore/ExploreDetailModal';
 import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenModal';
@@ -56,8 +55,151 @@ interface ExploreScreenProps {
 // Fallback deterministic varied ratios if an item has no aspectRatio yet
 const FALLBACK_RATIOS = [0.68, 1.22, 0.95, 0.64, 0.78, 1.15, 0.66, 1.28];
 
+const EXPLORE_PAGE_SIZE = 24;
+
 // Keep last successfully loaded explore feed in memory so tab switches render instantly
 let cachedExploreMemes: MemeItem[] = [];
+let cachedExplorePage = 1;
+let cachedExploreHasMore = true;
+
+const normalizeExploreItems = (rawItems: MemeItem[]): MemeItem[] =>
+  rawItems.map((m) => ({
+    ...m,
+    imageUrl: resolveMediaUrl(m.imageUrl || (m as any).mediaUrl),
+    thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+  }));
+
+const PIN_OVERHEAD = 37; // 6 (footerTop) + 17 (title lineHeight) + 14 (card marginBottom)
+
+function balanceChunkColumns(
+  left: { meme: MemeItem; cardHeight: number }[],
+  right: { meme: MemeItem; cardHeight: number }[],
+  leftTotalHeight: number,
+  rightTotalHeight: number,
+): { leftTotalHeight: number; rightTotalHeight: number } {
+  let lH = leftTotalHeight;
+  let rH = rightTotalHeight;
+  let diff = Math.abs(lH - rH);
+  let safety = 0;
+
+  while (diff > 0 && left.length > 0 && right.length > 0 && safety < 20) {
+    safety += 1;
+    const shorter = lH < rH ? left : right;
+    const taller = lH < rH ? right : left;
+    const growCount = Math.min(3, shorter.length);
+    const shrinkCount = Math.min(3, taller.length);
+    let moved = 0;
+
+    for (let i = 0; i < growCount && diff > 0; i++) {
+      const idx = shorter.length - 1 - i;
+      const room = 275 - shorter[idx].cardHeight;
+      if (room > 0) {
+        const delta = Math.min(room, Math.ceil(diff / (growCount - i)));
+        shorter[idx].cardHeight += delta;
+        if (lH < rH) lH += delta;
+        else rH += delta;
+        diff = Math.abs(lH - rH);
+        moved += delta;
+      }
+    }
+
+    for (let i = 0; i < shrinkCount && diff > 0; i++) {
+      const idx = taller.length - 1 - i;
+      const room = taller[idx].cardHeight - 120;
+      if (room > 0) {
+        const delta = Math.min(room, Math.ceil(diff / (shrinkCount - i)));
+        taller[idx].cardHeight -= delta;
+        if (lH < rH) rH -= delta;
+        else lH -= delta;
+        diff = Math.abs(lH - rH);
+        moved += delta;
+      }
+    }
+
+    if (moved === 0) break;
+  }
+
+  return { leftTotalHeight: lH, rightTotalHeight: rH };
+}
+
+interface MasonryChunk {
+  id: string;
+  leftColumn: { meme: MemeItem; cardHeight: number }[];
+  rightColumn: { meme: MemeItem; cardHeight: number }[];
+  leftTotalHeight: number;
+  rightTotalHeight: number;
+  showAdAfter: boolean;
+}
+
+interface PaginationSkeletonItem {
+  key: string;
+  height: number;
+  titleWidth: `${number}%`;
+}
+
+interface ExploreMasonryChunkRowProps {
+  chunk: MasonryChunk;
+  ratingsMap: Record<string, number>;
+  onPressMeme: (meme: MemeItem) => void;
+  leftSkeletons?: PaginationSkeletonItem[];
+  rightSkeletons?: PaginationSkeletonItem[];
+}
+
+const ExploreMasonryChunkRowComponent: React.FC<ExploreMasonryChunkRowProps> = ({
+  chunk,
+  ratingsMap,
+  onPressMeme,
+  leftSkeletons,
+  rightSkeletons,
+}) => (
+  <View style={styles.chunkRowWrap}>
+    <View style={styles.masonryContainer}>
+      <View style={styles.masonryColumn}>
+        {chunk.leftColumn.map((item) => (
+          <ExploreMasonryPin
+            key={item.meme.id}
+            meme={item.meme}
+            cardHeight={item.cardHeight}
+            avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
+            onPress={onPressMeme}
+          />
+        ))}
+        {leftSkeletons?.map((sk) => (
+          <MasonrySkeletonCard
+            key={sk.key}
+            height={sk.height}
+            titleWidth={sk.titleWidth}
+            theme="light"
+          />
+        ))}
+      </View>
+
+      <View style={styles.masonryColumn}>
+        {chunk.rightColumn.map((item) => (
+          <ExploreMasonryPin
+            key={item.meme.id}
+            meme={item.meme}
+            cardHeight={item.cardHeight}
+            avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
+            onPress={onPressMeme}
+          />
+        ))}
+        {rightSkeletons?.map((sk) => (
+          <MasonrySkeletonCard
+            key={sk.key}
+            height={sk.height}
+            titleWidth={sk.titleWidth}
+            theme="light"
+          />
+        ))}
+      </View>
+    </View>
+
+    {chunk.showAdAfter && <ExploreFeedAdCard />}
+  </View>
+);
+
+const ExploreMasonryChunkRow = React.memo(ExploreMasonryChunkRowComponent);
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onBackToHome,
@@ -82,6 +224,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [isLoading, setIsLoading] = useState(cachedExploreMemes.length === 0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState<boolean>(cachedExploreHasMore);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+
+  const pageRef = useRef<number>(cachedExplorePage);
+  const hasMoreRef = useRef<boolean>(cachedExploreHasMore);
+  const isLoadingMoreRef = useRef<boolean>(false);
+  const isInitialLoadingRef = useRef<boolean>(false);
+  const measuringIdsRef = useRef<Set<string>>(new Set());
 
   // Dynamic measured aspect ratios (width / height) for newly uploaded images
   const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>(
@@ -122,13 +273,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
   }, []);
 
-  // Load live memes from backend database
-  const loadLiveMemes = useCallback(async () => {
+  // Load live memes from backend database (page 1 refresh or full reset)
+  const loadLiveMemes = useCallback(async (options?: { reset?: boolean }) => {
+    isInitialLoadingRef.current = true;
     try {
       let res: any;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          res = await memesApi.getExplore(undefined, 1, 50, 'latest');
+          res = await memesApi.getExplore(undefined, 1, EXPLORE_PAGE_SIZE, 'latest');
           break;
         } catch (attemptErr) {
           if (attempt === 0 && cachedExploreMemes.length === 0) {
@@ -139,28 +291,126 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         }
       }
       const rawItems: MemeItem[] = Array.isArray(res) ? res : (res as any)?.data || [];
-      const items: MemeItem[] = rawItems.map((m) => ({
-        ...m,
-        imageUrl: resolveMediaUrl(m.imageUrl || (m as any).mediaUrl),
-        thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
-      }));
-      cachedExploreMemes = items;
-      setMemes(items);
-      setLoadError(null);
-      const avgMap: Record<string, number> = {};
-      const userMap: Record<string, number> = {};
-      for (const m of items) {
-        avgMap[m.id] = typeof m.rating === 'number' ? m.rating : 0;
-        userMap[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
+      const items = normalizeExploreItems(rawItems);
+      const nextHasMore =
+        typeof (res as any)?.meta?.hasNextPage === 'boolean'
+          ? (res as any).meta.hasNextPage
+          : items.length >= EXPLORE_PAGE_SIZE;
+
+      const shouldReset =
+        Boolean(options?.reset) || pageRef.current <= 1 || cachedExploreMemes.length === 0;
+
+      if (shouldReset) {
+        cachedExploreMemes = items;
+        cachedExplorePage = 1;
+        pageRef.current = 1;
+        cachedExploreHasMore = nextHasMore;
+        hasMoreRef.current = nextHasMore;
+        setHasMore(nextHasMore);
+        setMemes(items);
+
+        const avgMap: Record<string, number> = {};
+        const userMap: Record<string, number> = {};
+        for (const m of items) {
+          avgMap[m.id] = typeof m.rating === 'number' ? m.rating : 0;
+          userMap[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
+        }
+        setRatingsMap(avgMap);
+        setUserRatingsMap(userMap);
+      } else {
+        const page1Map = new Map(items.map((m) => [m.id, m]));
+        const newFront = items.filter(
+          (m) => !cachedExploreMemes.some((existing) => existing.id === m.id)
+        );
+        const updatedTail = cachedExploreMemes.map((existing) => page1Map.get(existing.id) || existing);
+        const merged = [...newFront, ...updatedTail];
+
+        cachedExploreMemes = merged;
+        setMemes(merged);
+
+        setRatingsMap((prev) => {
+          const next = { ...prev };
+          for (const m of items) {
+            next[m.id] = typeof m.rating === 'number' ? m.rating : 0;
+          }
+          return next;
+        });
+        setUserRatingsMap((prev) => {
+          const next = { ...prev };
+          for (const m of items) {
+            next[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
+          }
+          return next;
+        });
       }
-      setRatingsMap(avgMap);
-      setUserRatingsMap(userMap);
+
+      setLoadError(null);
+      setLoadMoreError(null);
     } catch (err: any) {
       console.warn('Explore live memes error:', err);
       setLoadError(err?.message || 'Sunucuya bağlanılamadı.');
     } finally {
+      isInitialLoadingRef.current = false;
       setIsLoading(false);
       setIsRefreshing(false);
+    }
+  }, []);
+
+  const loadMoreMemes = useCallback(async () => {
+    if (isLoadingMoreRef.current || isInitialLoadingRef.current || !hasMoreRef.current) {
+      return;
+    }
+
+    isLoadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    setLoadMoreError(null);
+
+    const nextPage = pageRef.current + 1;
+    try {
+      const res = await memesApi.getExplore(undefined, nextPage, EXPLORE_PAGE_SIZE, 'latest');
+      const rawItems: MemeItem[] = Array.isArray(res) ? res : (res as any)?.data || [];
+      const items = normalizeExploreItems(rawItems);
+      const nextHasMore =
+        typeof (res as any)?.meta?.hasNextPage === 'boolean'
+          ? (res as any).meta.hasNextPage
+          : items.length >= EXPLORE_PAGE_SIZE;
+
+      pageRef.current = nextPage;
+      cachedExplorePage = nextPage;
+      hasMoreRef.current = nextHasMore;
+      cachedExploreHasMore = nextHasMore;
+      setHasMore(nextHasMore);
+
+      if (items.length > 0) {
+        setMemes((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const uniqueNew = items.filter((m) => !existingIds.has(m.id));
+          const updated = [...prev, ...uniqueNew];
+          cachedExploreMemes = updated;
+          return updated;
+        });
+
+        setRatingsMap((prev) => {
+          const next = { ...prev };
+          for (const m of items) {
+            next[m.id] = typeof m.rating === 'number' ? m.rating : 0;
+          }
+          return next;
+        });
+        setUserRatingsMap((prev) => {
+          const next = { ...prev };
+          for (const m of items) {
+            next[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
+          }
+          return next;
+        });
+      }
+    } catch (err: any) {
+      console.warn('Explore load more error:', err);
+      setLoadMoreError(err?.message || 'Daha fazla meme yüklenemedi.');
+    } finally {
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
     }
   }, []);
 
@@ -172,26 +422,26 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
-    loadLiveMemes();
+    loadLiveMemes({ reset: true });
   }, [loadLiveMemes]);
 
-  // Measure real aspect ratio for any meme without an explicit aspectRatio
+  // Measure real aspect ratio once per meme without an explicit aspectRatio
   useEffect(() => {
     memes.forEach((meme) => {
       if (
         !meme.aspectRatio &&
-        !measuredRatios[meme.id] &&
+        !measuringIdsRef.current.has(meme.id) &&
         meme.imageUrl &&
         meme.mediaType !== 'video'
       ) {
+        measuringIdsRef.current.add(meme.id);
         Image.getSize(
           meme.imageUrl,
           (w, h) => {
             if (w > 0 && h > 0) {
-              setMeasuredRatios((prev) => ({
-                ...prev,
-                [meme.id]: w / h,
-              }));
+              setMeasuredRatios((prev) =>
+                prev[meme.id] ? prev : { ...prev, [meme.id]: w / h }
+              );
             }
           },
           () => {
@@ -200,7 +450,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         );
       }
     });
-  }, [memes, measuredRatios]);
+  }, [memes]);
 
   // Fallback tags sorted by frequency from loaded memes (used if popular-tags endpoint is offline)
   const fallbackTagsByFrequency = useMemo(() => {
@@ -258,16 +508,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       .map((item) => item.meme);
   }, [selectedTags, filterQuery, memes, moderationState]);
 
-  // Calculate Pinterest-style 2-column staggered Masonry chunks
+  // Calculate Pinterest-style 2-column staggered Masonry chunks for virtualized FlatList
   const FEED_AD_INTERVAL = 10;
   const masonryChunks = useMemo(() => {
     const colWidth = 170;
     const adsEnabled = !isAdmin && isAdsAvailable();
-    const chunks: {
-      leftColumn: { meme: MemeItem; cardHeight: number }[];
-      rightColumn: { meme: MemeItem; cardHeight: number }[];
-      showAdAfter: boolean;
-    }[] = [];
+    const chunks: MasonryChunk[] = [];
 
     let left: { meme: MemeItem; cardHeight: number }[] = [];
     let right: { meme: MemeItem; cardHeight: number }[] = [];
@@ -283,7 +529,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
       const rawHeight = Math.round(colWidth / ratio);
       const cardHeight = Math.max(125, Math.min(265, rawHeight));
-      const totalPinHeight = cardHeight + 40;
+      const totalPinHeight = cardHeight + PIN_OVERHEAD;
 
       if (leftTotalHeight <= rightTotalHeight) {
         left.push({ meme, cardHeight });
@@ -295,14 +541,23 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       countInChunk += 1;
 
       const hasMoreItems = idx < filteredMemes.length - 1;
-      if (adsEnabled && hasMoreItems && countInChunk >= FEED_AD_INTERVAL) {
-        const isBalanced = Math.abs(leftTotalHeight - rightTotalHeight) <= 85;
-        const reachedHardCap = countInChunk >= FEED_AD_INTERVAL + 3;
+      if (hasMoreItems && countInChunk >= FEED_AD_INTERVAL) {
+        const isBalanced = Math.abs(leftTotalHeight - rightTotalHeight) <= 60;
+        const reachedHardCap = countInChunk >= FEED_AD_INTERVAL + 5;
         if (isBalanced || reachedHardCap) {
+          const balanced = balanceChunkColumns(
+            left,
+            right,
+            leftTotalHeight,
+            rightTotalHeight,
+          );
           chunks.push({
+            id: left[0]?.meme.id || right[0]?.meme.id || `chunk-${chunks.length}`,
             leftColumn: left,
             rightColumn: right,
-            showAdAfter: true,
+            leftTotalHeight: balanced.leftTotalHeight,
+            rightTotalHeight: balanced.rightTotalHeight,
+            showAdAfter: adsEnabled,
           });
           left = [];
           right = [];
@@ -315,14 +570,53 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
     if (left.length > 0 || right.length > 0) {
       chunks.push({
+        id: left[0]?.meme.id || right[0]?.meme.id || `chunk-${chunks.length}`,
         leftColumn: left,
         rightColumn: right,
+        leftTotalHeight,
+        rightTotalHeight,
         showAdAfter: false,
       });
     }
 
     return chunks;
   }, [filteredMemes, measuredRatios, isAdmin]);
+
+  const paginationSkeletons = useMemo(() => {
+    if (!isLoadingMore || masonryChunks.length === 0) {
+      return { left: [] as { key: string; height: number; titleWidth: `${number}%` }[], right: [] as { key: string; height: number; titleWidth: `${number}%` }[] };
+    }
+
+    const lastChunk = masonryChunks[masonryChunks.length - 1];
+    let lH = lastChunk.leftTotalHeight;
+    let rH = lastChunk.rightTotalHeight;
+
+    const left: { key: string; height: number; titleWidth: `${number}%` }[] = [];
+    const right: { key: string; height: number; titleWidth: `${number}%` }[] = [];
+
+    const heights = [165, 195, 145, 180];
+    heights.forEach((h, idx) => {
+      if (lH <= rH) {
+        left.push({ key: `pag-sk-l-${idx}`, height: h, titleWidth: '76%' });
+        lH += h + PIN_OVERHEAD;
+      } else {
+        right.push({ key: `pag-sk-r-${idx}`, height: h, titleWidth: '68%' });
+        rH += h + PIN_OVERHEAD;
+      }
+    });
+
+    const diff = Math.abs(lH - rH);
+    if (diff > 90) {
+      const balanceHeight = Math.max(125, Math.min(200, Math.round(diff - PIN_OVERHEAD)));
+      if (lH <= rH) {
+        left.push({ key: 'pag-sk-l-balance', height: balanceHeight, titleWidth: '72%' });
+      } else {
+        right.push({ key: 'pag-sk-r-balance', height: balanceHeight, titleWidth: '72%' });
+      }
+    }
+
+    return { left, right };
+  }, [isLoadingMore, masonryChunks]);
 
   const handleRateMeme = async (memeId: string, newRating: number) => {
     const prevUserRating = userRatingsMap[memeId] ?? 0;
@@ -374,12 +668,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   };
 
-  const handleOpenMemeDetail = (meme: MemeItem) => {
+  const handleOpenMemeDetail = useCallback((meme: MemeItem) => {
     trackMemeDetailOpenAndMaybeShowAd(() => {
       setActiveMeme(meme);
       setDetailModalVisible(true);
     });
-  };
+  }, []);
 
   const handleRandomMeme = () => {
     const pool = filteredMemes.length > 1 ? filteredMemes : memes;
@@ -621,12 +915,227 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     );
   }
 
+  const showInitialSkeleton = isLoading && memes.length === 0;
+  const showInitialError = Boolean(loadError && memes.length === 0);
+  const feedData = showInitialSkeleton || showInitialError ? [] : masonryChunks;
+
+  const listHeaderElement = (
+    <>
+      {/* Compact Single-Row Top Header: Back Button + Search Input + Random Roll */}
+      <View style={styles.headerTopRow}>
+        <Pressable onPress={onBackToHome} style={styles.backBtn}>
+          <CartoonCornerGloss size="sm" top={2.5} left={3} />
+          <ArrowLeft size={20} color="#000000" strokeWidth={3} />
+        </Pressable>
+
+        <View style={styles.searchInputFlex}>
+          <CartoonSearchInput
+            compact
+            value={filterQuery}
+            onChangeText={setFilterQuery}
+            placeholder="Meme veya etiket ara..."
+            returnKeyType="search"
+            onSubmitEditing={handleSearchSubmit}
+            rightElement={
+              <View style={styles.searchRight}>
+                {filterQuery.length > 0 && (
+                  <Pressable
+                    onPress={() => setFilterQuery('')}
+                    style={styles.clearBtn}
+                  >
+                    <X size={14} color="#000000" strokeWidth={2.5} />
+                  </Pressable>
+                )}
+                <Pressable
+                  onPress={handleSearchSubmit}
+                  style={styles.searchIconBtn}
+                >
+                  <CartoonCornerGloss size="xs" top={2} left={2} />
+                  <Search size={14} color="#000000" strokeWidth={2.8} />
+                </Pressable>
+              </View>
+            }
+          />
+        </View>
+
+        <Pressable
+          onPress={handleRandomMeme}
+          style={styles.randomBtnWrap}
+          accessibilityLabel="Rastgele Meme"
+        >
+          <View pointerEvents="none" style={styles.randomBtnShadow} />
+          <View style={styles.randomBtnFace}>
+            <CartoonCornerGloss size="xs" top={2} left={3} />
+            <Shuffle size={17} color="#000000" strokeWidth={2.8} />
+          </View>
+        </Pressable>
+      </View>
+
+      {/* Multi-Select Popular #Tag Chips (shared component with SearchHomeScreen) */}
+      <PopularTagsBar
+        limit={20}
+        selectedTags={selectedTags}
+        onClearSelected={() => setSelectedTags([])}
+        onPressTag={handleToggleTagFilter}
+        extraTags={fallbackTagsByFrequency}
+        badgeHeight={38}
+        style={styles.memeTagsScroll}
+        contentContainerStyle={styles.memeTagsContainer}
+      />
+    </>
+  );
+
+  const listEmptyElement = showInitialSkeleton ? (
+    <View style={{ paddingTop: 6, width: '100%', maxWidth: 366, alignSelf: 'center' }}>
+      <MasonrySkeletonGrid theme="light" count={6} />
+    </View>
+  ) : showInitialError ? (
+    <CartoonCard
+      borderRadius={20}
+      shadowOffset={4}
+      bgColor="#FEE2E2"
+      style={styles.emptyStateWrapper}
+      contentStyle={styles.emptyStateCard}
+    >
+      <Text style={styles.emptyStateTitle}>Bağlantı Hatası</Text>
+      <Text style={styles.emptyStateDesc}>{loadError}</Text>
+      <CartoonButton
+        label="Tekrar Dene"
+        onPress={() => {
+          setIsLoading(true);
+          loadLiveMemes();
+        }}
+        bgColor={CARTOON_COLORS.yellow}
+        borderRadius={16}
+        shadowSize={3}
+        style={{ alignSelf: 'center', marginTop: 10, marginBottom: 6 }}
+        faceStyle={{
+          height: 40,
+          paddingVertical: 0,
+          paddingHorizontal: 16,
+          borderWidth: 2.5,
+        }}
+      />
+    </CartoonCard>
+  ) : (
+    <CartoonCard
+      borderRadius={20}
+      shadowOffset={4}
+      bgColor={CARTOON_COLORS.pastelYellow}
+      style={styles.emptyStateWrapper}
+      contentStyle={styles.emptyStateCard}
+    >
+      <Text style={styles.emptyStateTitle}>
+        Bu filtrede henüz meme yok!
+      </Text>
+      <Text style={styles.emptyStateDesc}>
+        İlk ekleyen sen olmak ister misin?
+      </Text>
+      <CartoonButton
+        label="Yeni Meme Ekle"
+        onPress={() =>
+          onOpenAddMeme(selectedTags[0] || filterQuery || '')
+        }
+        bgColor={CARTOON_COLORS.green}
+        icon={<Plus size={16} color="#000000" strokeWidth={3} />}
+        borderRadius={16}
+        shadowSize={3}
+        style={{ alignSelf: 'center', marginTop: 10, marginBottom: 6 }}
+        faceStyle={{
+          height: 40,
+          paddingVertical: 0,
+          paddingHorizontal: 16,
+          borderWidth: 2.5,
+        }}
+      />
+      {hasMore && (selectedTags.length > 0 || filterQuery.trim().length > 0) && (
+        <CartoonButton
+          label={isLoadingMore ? 'Yükleniyor...' : 'Daha Fazla Meme Yükle'}
+          onPress={loadMoreMemes}
+          bgColor={CARTOON_COLORS.yellow}
+          borderRadius={16}
+          shadowSize={3}
+          style={{ alignSelf: 'center', marginTop: 6, marginBottom: 4 }}
+          faceStyle={{
+            height: 38,
+            paddingVertical: 0,
+            paddingHorizontal: 14,
+            borderWidth: 2.5,
+          }}
+        />
+      )}
+    </CartoonCard>
+  );
+
+  const listFooterElement =
+    filteredMemes.length > 0 && (loadMoreError || !hasMore) ? (
+      <View style={styles.paginationFooter}>
+        {loadMoreError ? (
+          <View style={styles.paginationErrorBox}>
+            <Text style={styles.paginationText}>{loadMoreError}</Text>
+            <CartoonButton
+              label="Tekrar Dene"
+              onPress={() => {
+                setLoadMoreError(null);
+                loadMoreMemes();
+              }}
+              bgColor={CARTOON_COLORS.yellow}
+              borderRadius={14}
+              shadowSize={3}
+              style={{ alignSelf: 'center', marginTop: 8 }}
+              faceStyle={{
+                height: 36,
+                paddingVertical: 0,
+                paddingHorizontal: 16,
+                borderWidth: 2.5,
+              }}
+            />
+          </View>
+        ) : (
+          <Text style={styles.paginationEndText}>Tüm memeleri gördün! 🎉</Text>
+        )}
+      </View>
+    ) : null;
+
+  const renderChunkItem = useCallback(
+    ({ item, index }: { item: MasonryChunk; index: number }) => {
+      const isLastChunk = index === masonryChunks.length - 1;
+      return (
+        <ExploreMasonryChunkRow
+          chunk={item}
+          ratingsMap={ratingsMap}
+          onPressMeme={handleOpenMemeDetail}
+          leftSkeletons={isLastChunk ? paginationSkeletons.left : undefined}
+          rightSkeletons={isLastChunk ? paginationSkeletons.right : undefined}
+        />
+      );
+    },
+    [masonryChunks.length, ratingsMap, handleOpenMemeDetail, paginationSkeletons]
+  );
+
   return (
     <View style={[styles.safeArea, { paddingTop: topInset }]}>
-      <ScrollView
+      <FlatList
+        data={feedData}
+        keyExtractor={(item) => item.id}
+        renderItem={renderChunkItem}
+        ListHeaderComponent={listHeaderElement}
+        ListEmptyComponent={listEmptyElement}
+        ListFooterComponent={listFooterElement ?? undefined}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        initialNumToRender={2}
+        maxToRenderPerBatch={2}
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === 'android'}
+        onEndReached={() => {
+          if (!loadMoreError && filteredMemes.length > 0) {
+            loadMoreMemes();
+          }
+        }}
+        onEndReachedThreshold={0.8}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -635,172 +1144,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             colors={[CARTOON_COLORS.orange]}
           />
         }
-      >
-        {/* Compact Single-Row Top Header: Back Button + Search Input + Random Roll */}
-        <View style={styles.headerTopRow}>
-          <Pressable onPress={onBackToHome} style={styles.backBtn}>
-            <CartoonCornerGloss size="sm" top={2.5} left={3} />
-            <ArrowLeft size={20} color="#000000" strokeWidth={3} />
-          </Pressable>
-
-          <View style={styles.searchInputFlex}>
-            <CartoonSearchInput
-              compact
-              value={filterQuery}
-              onChangeText={setFilterQuery}
-              placeholder="Meme veya etiket ara..."
-              returnKeyType="search"
-              onSubmitEditing={handleSearchSubmit}
-              rightElement={
-                <View style={styles.searchRight}>
-                  {filterQuery.length > 0 && (
-                    <Pressable
-                      onPress={() => setFilterQuery('')}
-                      style={styles.clearBtn}
-                    >
-                      <X size={14} color="#000000" strokeWidth={2.5} />
-                    </Pressable>
-                  )}
-                  <Pressable
-                    onPress={handleSearchSubmit}
-                    style={styles.searchIconBtn}
-                  >
-                    <CartoonCornerGloss size="xs" top={2} left={2} />
-                    <Search size={14} color="#000000" strokeWidth={2.8} />
-                  </Pressable>
-                </View>
-              }
-            />
-          </View>
-
-          <Pressable
-            onPress={handleRandomMeme}
-            style={styles.randomBtnWrap}
-            accessibilityLabel="Rastgele Meme"
-          >
-            <View pointerEvents="none" style={styles.randomBtnShadow} />
-            <View style={styles.randomBtnFace}>
-              <CartoonCornerGloss size="xs" top={2} left={3} />
-              <Shuffle size={17} color="#000000" strokeWidth={2.8} />
-            </View>
-          </Pressable>
-        </View>
-
-        {/* Multi-Select Popular #Tag Chips (shared component with SearchHomeScreen) */}
-        <PopularTagsBar
-          limit={20}
-          selectedTags={selectedTags}
-          onClearSelected={() => setSelectedTags([])}
-          onPressTag={handleToggleTagFilter}
-          extraTags={fallbackTagsByFrequency}
-          badgeHeight={38}
-          style={styles.memeTagsScroll}
-          contentContainerStyle={styles.memeTagsContainer}
-        />
-
-        {/* Pinterest Staggered 2-Column Masonry Feed */}
-        {isLoading && memes.length === 0 ? (
-          <View style={{ paddingTop: 6 }}>
-            <MasonrySkeletonGrid theme="light" count={6} />
-          </View>
-        ) : loadError && memes.length === 0 ? (
-          <CartoonCard
-            borderRadius={20}
-            shadowOffset={4}
-            bgColor="#FEE2E2"
-            style={styles.emptyStateWrapper}
-            contentStyle={styles.emptyStateCard}
-          >
-            <Text style={styles.emptyStateTitle}>Bağlantı Hatası</Text>
-            <Text style={styles.emptyStateDesc}>{loadError}</Text>
-            <CartoonButton
-              label="Tekrar Dene"
-              onPress={() => {
-                setIsLoading(true);
-                loadLiveMemes();
-              }}
-              bgColor={CARTOON_COLORS.yellow}
-              borderRadius={16}
-              shadowSize={3}
-              style={{ alignSelf: 'center', marginTop: 10, marginBottom: 6 }}
-              faceStyle={{
-                height: 40,
-                paddingVertical: 0,
-                paddingHorizontal: 16,
-                borderWidth: 2.5,
-              }}
-            />
-          </CartoonCard>
-        ) : filteredMemes.length === 0 ? (
-          <CartoonCard
-            borderRadius={20}
-            shadowOffset={4}
-            bgColor={CARTOON_COLORS.pastelYellow}
-            style={styles.emptyStateWrapper}
-            contentStyle={styles.emptyStateCard}
-          >
-            <Text style={styles.emptyStateTitle}>
-              Bu filtrede henüz meme yok!
-            </Text>
-            <Text style={styles.emptyStateDesc}>
-              İlk ekleyen sen olmak ister misin?
-            </Text>
-            <CartoonButton
-              label="Yeni Meme Ekle"
-              onPress={() =>
-                onOpenAddMeme(selectedTags[0] || filterQuery || '')
-              }
-              bgColor={CARTOON_COLORS.green}
-              icon={<Plus size={16} color="#000000" strokeWidth={3} />}
-              borderRadius={16}
-              shadowSize={3}
-              style={{ alignSelf: 'center', marginTop: 10, marginBottom: 6 }}
-              faceStyle={{
-                height: 40,
-                paddingVertical: 0,
-                paddingHorizontal: 16,
-                borderWidth: 2.5,
-              }}
-            />
-          </CartoonCard>
-        ) : (
-          <>
-            {masonryChunks.map((chunk, chunkIdx) => (
-              <React.Fragment key={`explore-chunk-${chunkIdx}`}>
-                <View style={styles.masonryContainer}>
-                  {/* Left Masonry Column */}
-                  <View style={styles.masonryColumn}>
-                    {chunk.leftColumn.map((item) => (
-                      <ExploreMasonryPin
-                        key={item.meme.id}
-                        meme={item.meme}
-                        cardHeight={item.cardHeight}
-                        avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
-                        onPress={handleOpenMemeDetail}
-                      />
-                    ))}
-                  </View>
-
-                  {/* Right Masonry Column */}
-                  <View style={styles.masonryColumn}>
-                    {chunk.rightColumn.map((item) => (
-                      <ExploreMasonryPin
-                        key={item.meme.id}
-                        meme={item.meme}
-                        cardHeight={item.cardHeight}
-                        avgRating={ratingsMap[item.meme.id] ?? item.meme.rating ?? 0}
-                        onPress={handleOpenMemeDetail}
-                      />
-                    ))}
-                  </View>
-                </View>
-
-                {chunk.showAdAfter && <ExploreFeedAdCard />}
-              </React.Fragment>
-            ))}
-          </>
-        )}
-      </ScrollView>
+      />
 
       {/* Compact Cartoon Meme Detail Popup Modal */}
       <ExploreDetailModal
@@ -921,11 +1265,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         onCloseEdit={() => setAdminEditTarget(null)}
         onCloseDelete={() => setAdminDeleteTarget(null)}
         onMemeUpdated={(memeId, updated) => {
-          setMemes((prev) =>
-            prev.map((m) =>
+          setMemes((prev) => {
+            const next = prev.map((m) =>
               m.id === memeId ? { ...m, title: updated.title, tags: updated.tags } : m
-            )
-          );
+            );
+            cachedExploreMemes = next;
+            return next;
+          });
           setActiveMeme((prev) =>
             prev && prev.id === memeId
               ? { ...prev, title: updated.title, tags: updated.tags }
@@ -933,7 +1279,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           );
         }}
         onMemeDeleted={(memeId) => {
-          setMemes((prev) => prev.filter((m) => m.id !== memeId));
+          setMemes((prev) => {
+            const next = prev.filter((m) => m.id !== memeId);
+            cachedExploreMemes = next;
+            return next;
+          });
           setActiveMeme((prev) => (prev && prev.id === memeId ? null : prev));
         }}
       />
@@ -950,11 +1300,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 4,
     paddingBottom: 120,
+  },
+  chunkRowWrap: {
+    width: '100%',
     alignItems: 'center',
   },
   headerTopRow: {
     width: '100%',
     maxWidth: 420,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1029,6 +1383,7 @@ const styles = StyleSheet.create({
   memeTagsScroll: {
     width: '100%',
     maxWidth: 366,
+    alignSelf: 'center',
     flexGrow: 0,
     marginBottom: 10,
   },
@@ -1044,15 +1399,16 @@ const styles = StyleSheet.create({
     maxWidth: 366,
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
+    gap: 14,
   },
   masonryColumn: {
-    width: '48.2%',
+    flex: 1,
     flexDirection: 'column',
   },
   emptyStateWrapper: {
     width: '100%',
     maxWidth: 366,
+    alignSelf: 'center',
     marginVertical: 10,
   },
   emptyStateCard: {
@@ -1071,5 +1427,30 @@ const styles = StyleSheet.create({
     color: '#334155',
     textAlign: 'center',
     marginTop: 4,
+  },
+  paginationFooter: {
+    width: '100%',
+    maxWidth: 366,
+    alignSelf: 'center',
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paginationErrorBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  paginationText: {
+    ...CARTOON_FONTS.bold,
+    fontSize: 13,
+    color: '#475569',
+    textAlign: 'center',
+  },
+  paginationEndText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 13.5,
+    color: '#64748B',
+    textAlign: 'center',
   },
 });

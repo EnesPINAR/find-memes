@@ -21,7 +21,7 @@ export interface MemeMasonryCardProps {
   onPress: () => void;
 }
 
-export const MemeMasonryCard: React.FC<MemeMasonryCardProps> = ({
+const MemeMasonryCardComponent: React.FC<MemeMasonryCardProps> = ({
   meme,
   cardHeight,
   avgRating,
@@ -61,18 +61,20 @@ export const MemeMasonryCard: React.FC<MemeMasonryCardProps> = ({
             {ytId ? (
               <ExpoImage
                 source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                recyclingKey={meme.id}
                 style={[styles.pinCardImage, { height: cardHeight }]}
                 contentFit="cover"
                 cachePolicy="memory-disk"
-                transition={150}
+                transition={100}
               />
             ) : meme.thumbnailUrl ? (
               <ExpoImage
                 source={{ uri: meme.thumbnailUrl }}
+                recyclingKey={meme.id}
                 style={[styles.pinCardImage, { height: cardHeight }]}
                 contentFit="cover"
                 cachePolicy="memory-disk"
-                transition={150}
+                transition={100}
               />
             ) : null}
             <View
@@ -90,10 +92,11 @@ export const MemeMasonryCard: React.FC<MemeMasonryCardProps> = ({
         ) : meme.thumbnailUrl || meme.imageUrl ? (
           <ExpoImage
             source={{ uri: meme.thumbnailUrl || meme.imageUrl }}
+            recyclingKey={meme.id}
             style={[styles.pinCardImage, { height: cardHeight }]}
             contentFit="cover"
             cachePolicy="memory-disk"
-            transition={150}
+            transition={100}
           />
         ) : null}
 
@@ -158,10 +161,12 @@ export const MemeMasonryCard: React.FC<MemeMasonryCardProps> = ({
   );
 };
 
+export const MemeMasonryCard = React.memo(MemeMasonryCardComponent);
+
 const styles = StyleSheet.create({
   pinItemContainer: {
     width: '100%',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   pinCardWrapper: {
     width: '100%',
@@ -278,6 +283,7 @@ const styles = StyleSheet.create({
   pinTitleText: {
     ...CARTOON_FONTS.extraBold,
     fontSize: 12.5,
+    lineHeight: 17,
     color: '#0F172A',
     textAlign: 'left',
   },
