@@ -845,8 +845,9 @@ export class AdminService {
       throw new NotFoundException('Meme bulunamadı veya zaten silinmiş');
     }
 
+    const rawModeratorNote = (dto?.note || '').trim();
     const cleanNote =
-      dto?.note?.trim() || 'Yönetici tarafından doğrudan silindi';
+      rawModeratorNote || 'Yönetici tarafından doğrudan silindi';
 
     await this.prisma.$transaction(async (tx) => {
       await tx.meme.update({
@@ -882,12 +883,20 @@ export class AdminService {
       });
 
       if (meme.uploaderId && meme.uploaderId !== adminUserId) {
+        const isOtherReason =
+          cleanReason.toLocaleLowerCase('tr-TR') === 'diğer' ||
+          cleanReason.toLowerCase() === 'diger';
+        const notificationReason =
+          isOtherReason && rawModeratorNote
+            ? `${cleanReason} — Not: ${rawModeratorNote}`
+            : cleanReason;
+
         await tx.notification.create({
           data: {
             userId: meme.uploaderId,
             type: 'meme_removed',
             title: 'Meme Yayından Kaldırıldı',
-            message: `"${meme.title}" başlıklı meme yönetici tarafından kaldırıldı. Sebep: ${cleanReason}`,
+            message: `"${meme.title}" başlıklı meme yönetici tarafından kaldırıldı. Sebep: ${notificationReason}`,
           },
         });
       }

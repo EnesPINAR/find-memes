@@ -278,7 +278,8 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
     setSuggestedTagsList((prev) => prev.filter((t) => t !== tagToRemove));
   };
 
-  const handleSubmitTagSuggestions = () => {
+  const handleSubmitTagSuggestions = async () => {
+    if (!currentBest?.id) return;
     const pending = suggestTagInput.replace(/#/g, '').trim();
     const finalTags = [...suggestedTagsList];
 
@@ -304,9 +305,41 @@ export const SearchResultsScreen: React.FC<SearchResultsScreenProps> = ({
       return;
     }
 
+    const succeeded: string[] = [];
+    const failed: { tag: string; reason: string }[] = [];
+
+    for (const tag of finalTags) {
+      try {
+        await memesApi.suggestTag(currentBest.id, tag);
+        succeeded.push(tag);
+      } catch (err: any) {
+        failed.push({
+          tag,
+          reason: err?.message || 'Etiket gönderilemedi.',
+        });
+      }
+    }
+
+    if (succeeded.length === 0) {
+      setSuggestTagError(
+        failed[0]?.reason || 'Etiket önerisi gönderilemedi.'
+      );
+      return;
+    }
+
     setTagSuggestModalVisible(false);
-    const formattedTags = finalTags.map((t) => `#${t}`).join(', ');
-    const msg = `Önerdiğiniz etiketler (${formattedTags}) incelenmek üzere gönderildi. Sistem tarafından onaylandığında meme'e dahil edilecektir! ✨`;
+    setSuggestTagInput('');
+    setSuggestedTagsList([]);
+    setSuggestTagError(null);
+
+    const formattedTags = succeeded.map((t) => `#${t}`).join(', ');
+    let msg = `Önerdiğiniz etiketler (${formattedTags}) incelenmek üzere gönderildi. Sistem tarafından onaylandığında meme'e dahil edilecektir! ✨`;
+    if (failed.length > 0) {
+      const failedText = failed
+        .map((f) => `#${f.tag} (${f.reason})`)
+        .join(', ');
+      msg += `\n\nGönderilemeyenler: ${failedText}`;
+    }
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       setTimeout(() => window.alert(msg), 150);
     } else {

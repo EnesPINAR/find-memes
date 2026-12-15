@@ -692,10 +692,12 @@ export const memesApi = {
     page: number = 1,
     limit: number = 20,
     sort?: 'trending' | 'latest' | 'top',
+    seed?: string,
   ) {
     const params = new URLSearchParams();
     if (tags) params.append('tags', tags);
     if (sort) params.append('sort', sort);
+    if (seed) params.append('seed', seed);
     params.append('page', page.toString());
     params.append('limit', limit.toString());
     return request<any>(`/api/memes/explore?${params.toString()}`);
@@ -790,6 +792,17 @@ export const reportsApi = {
 
 // ==================== USERS API ====================
 
+export interface PaginatedResponse<T = any> {
+  data: T[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasMore: boolean;
+  };
+}
+
 export interface PublicUserProfileResponse {
   id: string;
   username: string;
@@ -853,12 +866,24 @@ export const usersApi = {
     return request<any[]>('/api/users/me/uploaded');
   },
 
+  async getUploadedMemesPage(page: number, limit = 24): Promise<PaginatedResponse<any>> {
+    return request<PaginatedResponse<any>>(`/api/users/me/uploaded?page=${page}&limit=${limit}`);
+  },
+
   async getStarredMemes(): Promise<any[]> {
     return request<any[]>('/api/users/me/starred');
   },
 
+  async getStarredMemesPage(page: number, limit = 24): Promise<PaginatedResponse<any>> {
+    return request<PaginatedResponse<any>>(`/api/users/me/starred?page=${page}&limit=${limit}`);
+  },
+
   async getSavedMemes(): Promise<any[]> {
     return request<any[]>('/api/users/me/saved');
+  },
+
+  async getSavedMemesPage(page: number, limit = 24): Promise<PaginatedResponse<any>> {
+    return request<PaginatedResponse<any>>(`/api/users/me/saved?page=${page}&limit=${limit}`);
   },
 
   async getNotifications(): Promise<
@@ -898,6 +923,18 @@ export const usersApi = {
   async getPublicProfile(username: string): Promise<PublicUserProfileResponse> {
     const clean = username.replace(/^@+/, '').trim().toLowerCase();
     return request<PublicUserProfileResponse>(`/api/users/public/${encodeURIComponent(clean)}`);
+  },
+
+  async getPublicProfileMemes(
+    username: string,
+    tab: 'uploaded' | 'starred' | 'saved',
+    page: number,
+    limit = 24
+  ): Promise<PaginatedResponse<any>> {
+    const clean = username.replace(/^@+/, '').trim().toLowerCase();
+    return request<PaginatedResponse<any>>(
+      `/api/users/public/${encodeURIComponent(clean)}/memes?tab=${tab}&page=${page}&limit=${limit}`
+    );
   },
 
   async getBlockedUsers(): Promise<

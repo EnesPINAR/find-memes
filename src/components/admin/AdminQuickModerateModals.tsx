@@ -409,7 +409,11 @@ export const AdminQuickModerateModals: React.FC<AdminQuickModerateModalsProps> =
                 <TextInput
                   value={deleteNote}
                   onChangeText={setDeleteNote}
-                  placeholder="Yönetici geçmişinde görünecek ek açıklama..."
+                  placeholder={
+                    selectedReason === 'Diğer'
+                      ? 'Kullanıcı bildiriminde ve geçmişte görünecek açıklama...'
+                      : 'Yönetici geçmişinde görünecek ek açıklama...'
+                  }
                   placeholderTextColor="#94A3B8"
                   style={[styles.textInput, { minHeight: 58, textAlignVertical: 'top' }]}
                   multiline

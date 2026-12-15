@@ -12,6 +12,8 @@ import {
   useWindowDimensions,
   ActivityIndicator,
   RefreshControl,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -54,6 +56,10 @@ import { ProfileSettingsModal } from '../components/profile/ProfileSettingsModal
 import { EditProfileModal } from '../components/profile/EditProfileModal';
 import { ProfileMemeDetailModal } from '../components/profile/ProfileMemeDetailModal';
 import { ProfileBadgesShowcase } from '../components/profile/ProfileBadgesShowcase';
+import {
+  syncUserBadgesAndDetectUpgrades,
+  triggerBadgeCelebrationPreview,
+} from '../services/badgeCelebrationStore';
 import { BlockedUsersModal } from '../components/safety/BlockedUsersModal';
 import { SafetyContactModal } from '../components/safety/SafetyContactModal';
 import { MasonrySkeletonGrid } from '../components/cartoon/CartoonSkeleton';
@@ -114,6 +120,7 @@ interface ProfileScreenProps {
   currentUser?: UserProfile | null;
   onOpenDetectiveRequest?: (requestId: string) => void;
   onOpenUserProfile?: (username: string) => void;
+  onOpenSettings?: () => void;
 }
 
 type ProfileCollectionTab = 'uploaded' | 'starred' | 'saved';
@@ -141,6 +148,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   currentUser,
   onOpenDetectiveRequest,
   onOpenUserProfile,
+  onOpenSettings,
 }) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -558,15 +566,38 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [userStarRatings, setUserStarRatings] = useState<Record<string, number>>({});
 
   // Real user collections from backend API
+  const PROFILE_PAGE_SIZE = 24;
   const [liveUploadedMemes, setLiveUploadedMemes] = useState<MemeItem[]>([]);
   const [liveStarredMemes, setLiveStarredMemes] = useState<MemeItem[]>([]);
   const [liveSavedMemes, setLiveSavedMemes] = useState<MemeItem[]>([]);
+  const [collectionPages, setCollectionPages] = useState<
+    Record<'uploaded' | 'starred' | 'saved', number>
+  >({ uploaded: 1, starred: 1, saved: 1 });
+  const [collectionHasMore, setCollectionHasMore] = useState<
+    Record<'uploaded' | 'starred' | 'saved', boolean>
+  >({ uploaded: false, starred: false, saved: false });
+  const [collectionTotals, setCollectionTotals] = useState<
+    Record<'uploaded' | 'starred' | 'saved', number>
+  >({ uploaded: 0, starred: 0, saved: 0 });
+  const [loadingMoreCollectionTab, setLoadingMoreCollectionTab] = useState<
+    'uploaded' | 'starred' | 'saved' | null
+  >(null);
+  const loadingMoreCollectionRef = useRef(false);
   const [isRefreshingCollections, setIsRefreshingCollections] = useState(false);
   const [isLoadingCollections, setIsLoadingCollections] = useState<boolean>(
     !isAdmin && Boolean(currentUser)
   );
 
   const hasLoadedCollectionsRef = useRef(false);
+
+  const normalizeCollectionList = useCallback((res: any): MemeItem[] => {
+    const arr = Array.isArray(res) ? res : res?.data || [];
+    return arr.map((m: any) => ({
+      ...m,
+      imageUrl: resolveMediaUrl(m.imageUrl || m.mediaUrl),
+      thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
+    }));
+  }, []);
 
   const fetchUserCollections = useCallback(async () => {
     if (!currentUser || isAdmin) {
@@ -578,30 +609,41 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
     try {
       const [upRes, stRes, svRes, profileRes] = await Promise.all([
-        usersApi.getUploadedMemes().catch(() => []),
-        usersApi.getStarredMemes().catch(() => []),
-        usersApi.getSavedMemes().catch(() => []),
+        usersApi.getUploadedMemesPage(1, PROFILE_PAGE_SIZE).catch(() => null),
+        usersApi.getStarredMemesPage(1, PROFILE_PAGE_SIZE).catch(() => null),
+        usersApi.getSavedMemesPage(1, PROFILE_PAGE_SIZE).catch(() => null),
         usersApi.getProfile().catch(() => null),
       ]);
       if (profileRes?.badges) {
         setUserBadges(profileRes.badges);
+        if (currentUser?.id) {
+          void syncUserBadgesAndDetectUpgrades(
+            currentUser.id,
+            currentUser.username,
+            profileRes.badges
+          );
+        }
       }
-      const normalizeList = (res: any): MemeItem[] => {
-        const arr = Array.isArray(res) ? res : res?.data || [];
-        return arr.map((m: any) => ({
-          ...m,
-          imageUrl: resolveMediaUrl(m.imageUrl || m.mediaUrl),
-          thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : null,
-        }));
-      };
-      const up = normalizeList(upRes);
-      const st = normalizeList(stRes);
-      const sv = normalizeList(svRes);
+      const up = normalizeCollectionList(upRes);
+      const st = normalizeCollectionList(stRes);
+      const sv = normalizeCollectionList(svRes);
 
       hasLoadedCollectionsRef.current = true;
       setLiveUploadedMemes(up);
       setLiveStarredMemes(st);
       setLiveSavedMemes(sv);
+
+      setCollectionPages({ uploaded: 1, starred: 1, saved: 1 });
+      setCollectionTotals({
+        uploaded: upRes?.pagination?.total ?? profileRes?.stats?.uploadedCount ?? up.length,
+        starred: stRes?.pagination?.total ?? profileRes?.stats?.starredCount ?? st.length,
+        saved: svRes?.pagination?.total ?? profileRes?.stats?.savedCount ?? sv.length,
+      });
+      setCollectionHasMore({
+        uploaded: Boolean(upRes?.pagination?.hasMore),
+        starred: Boolean(stRes?.pagination?.hasMore),
+        saved: Boolean(svRes?.pagination?.hasMore),
+      });
 
       const starMap: Record<string, number> = {};
       for (const item of st) {
@@ -618,7 +660,89 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setIsLoadingCollections(false);
       setIsRefreshingCollections(false);
     }
-  }, [currentUser, isAdmin]);
+  }, [currentUser, isAdmin, normalizeCollectionList]);
+
+  const loadMoreCollectionTab = useCallback(async () => {
+    if (isAdmin || isLoadingCollections) return;
+    const tab = activeCollectionTab;
+    if (loadingMoreCollectionRef.current || !collectionHasMore[tab]) return;
+
+    loadingMoreCollectionRef.current = true;
+    setLoadingMoreCollectionTab(tab);
+    const nextPage = (collectionPages[tab] || 1) + 1;
+
+    try {
+      const res =
+        tab === 'uploaded'
+          ? await usersApi.getUploadedMemesPage(nextPage, PROFILE_PAGE_SIZE)
+          : tab === 'starred'
+          ? await usersApi.getStarredMemesPage(nextPage, PROFILE_PAGE_SIZE)
+          : await usersApi.getSavedMemesPage(nextPage, PROFILE_PAGE_SIZE);
+
+      const items = normalizeCollectionList(res);
+      const appendUnique = (prev: MemeItem[]) => {
+        const seen = new Set(prev.map((x) => x.id));
+        const next = [...prev];
+        for (const item of items) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            next.push(item);
+          }
+        }
+        return next;
+      };
+
+      if (tab === 'uploaded') {
+        setLiveUploadedMemes(appendUnique);
+      } else if (tab === 'starred') {
+        setLiveStarredMemes(appendUnique);
+        setUserStarRatings((prev) => {
+          const next = { ...prev };
+          for (const item of items) {
+            if ((item as any).userScore) {
+              next[item.id] = (item as any).userScore;
+            } else if ((item as any).userRating) {
+              next[item.id] = (item as any).userRating;
+            }
+          }
+          return next;
+        });
+      } else {
+        setLiveSavedMemes(appendUnique);
+      }
+
+      setCollectionPages((prev) => ({ ...prev, [tab]: nextPage }));
+      setCollectionHasMore((prev) => ({ ...prev, [tab]: Boolean(res?.pagination?.hasMore) }));
+      if (typeof res?.pagination?.total === 'number') {
+        setCollectionTotals((prev) => ({ ...prev, [tab]: res.pagination.total }));
+      }
+    } catch (err) {
+      console.warn('Profile loadMore error:', err);
+    } finally {
+      loadingMoreCollectionRef.current = false;
+      setLoadingMoreCollectionTab(null);
+    }
+  }, [
+    activeCollectionTab,
+    collectionHasMore,
+    collectionPages,
+    isAdmin,
+    isLoadingCollections,
+    normalizeCollectionList,
+  ]);
+
+  const handleProfileScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (isAdmin) return;
+      const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (layoutMeasurement.height + contentOffset.y);
+      if (distanceFromBottom < 450) {
+        void loadMoreCollectionTab();
+      }
+    },
+    [isAdmin, loadMoreCollectionTab]
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -629,6 +753,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           .then((profileRes) => {
             if (profileRes?.badges) {
               setUserBadges(profileRes.badges);
+              if (currentUser?.id) {
+                void syncUserBadgesAndDetectUpgrades(
+                  currentUser.id,
+                  currentUser.username,
+                  profileRes.badges
+                );
+              }
             }
           })
           .catch(() => {});
@@ -847,6 +978,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         return next;
       });
       setLiveStarredMemes((prev) => prev.filter((m) => m.id !== memeId));
+      setCollectionTotals((prev) => ({
+        ...prev,
+        starred: Math.max(0, prev.starred - 1),
+      }));
       try {
         const res = await memesApi.rateMeme(memeId, 0);
         applyBackendRating(res);
@@ -875,9 +1010,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         setDetailModalVisible(false);
         try {
           await memesApi.deletePending(meme.id);
+          const hadUp = liveUploadedMemes.some((m) => m.id === meme.id);
+          const hadSv = liveSavedMemes.some((m) => m.id === meme.id);
+          const hadSt = liveStarredMemes.some((m) => m.id === meme.id);
           setLiveUploadedMemes((prev) => prev.filter((m) => m.id !== meme.id));
           setLiveSavedMemes((prev) => prev.filter((m) => m.id !== meme.id));
           setLiveStarredMemes((prev) => prev.filter((m) => m.id !== meme.id));
+          setCollectionTotals((prev) => ({
+            uploaded: hadUp ? Math.max(0, prev.uploaded - 1) : prev.uploaded,
+            saved: hadSv ? Math.max(0, prev.saved - 1) : prev.saved,
+            starred: hadSt ? Math.max(0, prev.starred - 1) : prev.starred,
+          }));
           Alert.alert(
             'Meme Silindi',
             `"${meme.title}" onay bekleyen listeden doğrudan silindi.`
@@ -1054,6 +1197,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleOpenSettings = () => {
+    if (onOpenSettings) {
+      onOpenSettings();
+      return;
+    }
     setCurrentPassword('');
     setNewPassword('');
     setConfirmNewPassword('');
@@ -1156,7 +1303,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setSuggestTagError(null);
   };
 
-  const handleSubmitTagSuggestions = () => {
+  const handleSubmitTagSuggestions = async () => {
+    if (!selectedMeme?.id) return;
     const pendingClean = suggestTagInput.replace(/#/g, '').trim();
     const finalTags = [...suggestedTagsList];
     if (
@@ -1171,11 +1319,41 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       return;
     }
 
+    const succeeded: string[] = [];
+    const failed: { tag: string; reason: string }[] = [];
+
+    for (const tag of finalTags) {
+      try {
+        await memesApi.suggestTag(selectedMeme.id, tag);
+        succeeded.push(tag);
+      } catch (err: any) {
+        failed.push({
+          tag,
+          reason: err?.message || 'Etiket gönderilemedi.',
+        });
+      }
+    }
+
+    if (succeeded.length === 0) {
+      setSuggestTagError(
+        failed[0]?.reason || 'Etiket önerisi gönderilemedi.'
+      );
+      return;
+    }
+
     setTagSuggestModalVisible(false);
-    Alert.alert(
-      'Etiket Önerisi Alındı ✨',
-      `${finalTags.map((t) => `#${t}`).join(', ')} etiket öneriniz incelendikten sonra "${selectedMeme.title}" meme'ine eklenecektir!`
-    );
+    setSuggestTagInput('');
+    setSuggestedTagsList([]);
+    setSuggestTagError(null);
+
+    let msg = `${succeeded.map((t) => `#${t}`).join(', ')} etiket öneriniz incelendikten sonra "${selectedMeme.title}" meme'ine eklenecektir!`;
+    if (failed.length > 0) {
+      const failedText = failed
+        .map((f) => `#${f.tag} (${f.reason})`)
+        .join(', ');
+      msg += `\n\nGönderilemeyenler: ${failedText}`;
+    }
+    Alert.alert('Etiket Önerisi Alındı ✨', msg);
   };
 
   const getFormattedRating = (meme: MemeItem): string => {
@@ -1247,6 +1425,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         scrollEnabled={pageScrollEnabled}
+        scrollEventThrottle={100}
+        onScroll={handleProfileScroll}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshingCollections}
@@ -1400,19 +1580,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       {
                         key: 'uploaded',
                         label: 'Eklediğim',
-                        countText: uploadedMemes.length,
+                        countText: collectionTotals.uploaded || uploadedMemes.length,
                         activeColor: CARTOON_COLORS.yellow,
                       },
                       {
                         key: 'starred',
                         label: 'Yıldızlanan',
-                        countText: `${starredMemes.length} ★`,
+                        countText: `${collectionTotals.starred || starredMemes.length} ★`,
                         activeColor: CARTOON_COLORS.cyan,
                       },
                       {
                         key: 'saved',
                         label: 'Kaydedilme',
-                        countText: `${savedMemes.length} 📌`,
+                        countText: `${collectionTotals.saved || savedMemes.length} 📌`,
                         activeColor: CARTOON_COLORS.green,
                       },
                     ]) as CartoonSegmentedTabItem<string>[]
@@ -1463,6 +1643,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               textStyle={styles.profileActionBtnText}
             />
           </View>
+
+          {/* TODO(REMOVE_BEFORE_BUILD): Geçici @audacious rozet popup önizleme butonu */}
+          {(currentUser?.username || '').replace(/^@+/, '').trim().toLowerCase() === 'audacious' && (
+            <View style={{ marginTop: 8 }}>
+              <CartoonButton
+                label="Rozet Popup Önizle ✨"
+                onPress={() => triggerBadgeCelebrationPreview(userBadges)}
+                bgColor={CARTOON_COLORS.cyan}
+                borderRadius={16}
+                shadowSize={3}
+                style={{ width: '100%', alignSelf: 'stretch' }}
+                faceStyle={styles.profileActionFace}
+                textStyle={styles.profileActionBtnText}
+              />
+            </View>
+          )}
         </CartoonCard>
 
         {/* ADMIN HISTORY FEED (When User is Admin) OR USER COLLECTION GRID */}
@@ -1847,6 +2043,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </View>
                 </View>
               )}
+
+              {loadingMoreCollectionTab === activeCollectionTab ? (
+                <View style={{ marginTop: 12, width: '100%' }}>
+                  <MasonrySkeletonGrid theme="dark" count={2} />
+                </View>
+              ) : null}
             </View>
           </>
         )}
@@ -2047,12 +2249,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <SuggestTagModal
         visible={tagSuggestModalVisible}
         modalSafePadding={modalSafePadding}
+        suggestedTags={suggestedTagsList}
         tagInput={suggestTagInput}
         onChangeTagInput={(val) => {
           setSuggestTagInput(val);
           setSuggestTagError(null);
         }}
         onAddTag={addSuggestedTag}
+        onRemoveTag={(tag) =>
+          setSuggestedTagsList((prev) => prev.filter((t) => t !== tag))
+        }
         errorText={suggestTagError}
         onSubmit={handleSubmitTagSuggestions}
         onClose={() => setTagSuggestModalVisible(false)}

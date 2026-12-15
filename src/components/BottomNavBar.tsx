@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet, Vibration, View } from 'react-native';
 import {
   Search,
   PlusCircle,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { CARTOON_COLORS, CartoonCornerGloss } from './cartoon/CartoonUI';
+import { openAccountSwitcher } from '../services/accountSwitcherStore';
 
 export type TabType =
   | 'search'
@@ -127,6 +128,21 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               <Pressable
                 key={id}
                 onPress={() => onTabPress(id)}
+                delayLongPress={320}
+                onLongPress={
+                  id === 'profile'
+                    ? () => {
+                        if (Platform.OS !== 'web') {
+                          try {
+                            Vibration.vibrate(25);
+                          } catch {
+                            // ignore vibration errors
+                          }
+                        }
+                        openAccountSwitcher();
+                      }
+                    : undefined
+                }
                 onPressIn={() => setPressedTab(id)}
                 onPressOut={() => setPressedTab(null)}
                 style={styles.tabTouch}

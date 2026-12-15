@@ -83,8 +83,8 @@ export class UsersService {
         _count: {
           select: {
             memes: { where: { status: { not: MemeStatus.DELETED } } },
-            ratings: true,
-            savedMemes: true,
+            ratings: { where: { isActive: true, meme: { status: MemeStatus.ACTIVE } } },
+            savedMemes: { where: { meme: { status: MemeStatus.ACTIVE } } },
           },
         },
       },
@@ -195,109 +195,208 @@ export class UsersService {
     return { message: 'Şifreniz başarıyla güncellendi' };
   }
 
-  async getUploadedMemes(userId: string) {
-    const memes = await this.prisma.meme.findMany({
-      where: {
-        uploaderId: userId,
-        status: { not: MemeStatus.DELETED }, // Show ACTIVE and PENDING_DELETE
-      },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        tags: { include: { tag: true } },
-        uploader: {
-          select: {
-            id: true,
-            username: true,
-            fullName: true,
-            avatarEmoji: true,
-            avatarBg: true,
-          },
+  async getUploadedMemes(userId: string, page?: number, limit?: number) {
+    const where = {
+      uploaderId: userId,
+      status: { not: MemeStatus.DELETED }, // Show ACTIVE and PENDING_DELETE
+    };
+    const include = {
+      tags: { include: { tag: true } },
+      uploader: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          avatarEmoji: true,
+          avatarBg: true,
         },
-        savedBy: { where: { userId } },
-        ratings: { where: { userId } },
       },
-    });
+      savedBy: { where: { userId } },
+      ratings: { where: { userId } },
+    };
 
-    return memes.map((m) => {
-      const formatted = this.memesService.formatMeme(m, userId);
-      return {
-        ...formatted,
-        isPendingDelete: m.status === MemeStatus.PENDING_DELETE,
-      };
-    });
+    const formatList = (memes: any[]) =>
+      memes.map((m) => {
+        const formatted = this.memesService.formatMeme(m, userId);
+        return {
+          ...formatted,
+          isPendingDelete: m.status === MemeStatus.PENDING_DELETE,
+        };
+      });
+
+    if (page === undefined && limit === undefined) {
+      const memes = await this.prisma.meme.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        include,
+      });
+      return formatList(memes);
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 24));
+    const skip = (safePage - 1) * safeLimit;
+
+    const [total, memes] = await Promise.all([
+      this.prisma.meme.count({ where }),
+      this.prisma.meme.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: safeLimit,
+        include,
+      }),
+    ]);
+
+    return {
+      data: formatList(memes),
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit),
+        hasMore: safePage * safeLimit < total,
+      },
+    };
   }
 
-  async getStarredMemes(userId: string) {
-    const ratings = await this.prisma.rating.findMany({
-      where: {
-        userId,
-        isActive: true,
-        meme: { status: MemeStatus.ACTIVE },
-      },
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        meme: {
-          include: {
-            tags: { include: { tag: true } },
-            uploader: {
-              select: {
-                id: true,
-                username: true,
-                fullName: true,
-                avatarEmoji: true,
-                avatarBg: true,
-              },
+  async getStarredMemes(userId: string, page?: number, limit?: number) {
+    const where = {
+      userId,
+      isActive: true,
+      meme: { status: MemeStatus.ACTIVE },
+    };
+    const include = {
+      meme: {
+        include: {
+          tags: { include: { tag: true } },
+          uploader: {
+            select: {
+              id: true,
+              username: true,
+              fullName: true,
+              avatarEmoji: true,
+              avatarBg: true,
             },
-            savedBy: { where: { userId } },
-            ratings: { where: { userId } },
           },
+          savedBy: { where: { userId } },
+          ratings: { where: { userId } },
         },
       },
-    });
+    };
 
-    return ratings.map((r) => {
-      const formatted = this.memesService.formatMeme(r.meme, userId);
-      return {
-        ...formatted,
-        userScore: r.score, // specific star score given by the user
-      };
-    });
+    const formatList = (ratings: any[]) =>
+      ratings.map((r) => {
+        const formatted = this.memesService.formatMeme(r.meme, userId);
+        return {
+          ...formatted,
+          userScore: r.score, // specific star score given by the user
+        };
+      });
+
+    if (page === undefined && limit === undefined) {
+      const ratings = await this.prisma.rating.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        include,
+      });
+      return formatList(ratings);
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 24));
+    const skip = (safePage - 1) * safeLimit;
+
+    const [total, ratings] = await Promise.all([
+      this.prisma.rating.count({ where }),
+      this.prisma.rating.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        skip,
+        take: safeLimit,
+        include,
+      }),
+    ]);
+
+    return {
+      data: formatList(ratings),
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit),
+        hasMore: safePage * safeLimit < total,
+      },
+    };
   }
 
-  async getSavedMemes(userId: string) {
-    const saved = await this.prisma.savedMeme.findMany({
-      where: {
-        userId,
-        meme: { status: MemeStatus.ACTIVE },
-      },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        meme: {
-          include: {
-            tags: { include: { tag: true } },
-            uploader: {
-              select: {
-                id: true,
-                username: true,
-                fullName: true,
-                avatarEmoji: true,
-                avatarBg: true,
-              },
+  async getSavedMemes(userId: string, page?: number, limit?: number) {
+    const where = {
+      userId,
+      meme: { status: MemeStatus.ACTIVE },
+    };
+    const include = {
+      meme: {
+        include: {
+          tags: { include: { tag: true } },
+          uploader: {
+            select: {
+              id: true,
+              username: true,
+              fullName: true,
+              avatarEmoji: true,
+              avatarBg: true,
             },
-            savedBy: { where: { userId } },
-            ratings: { where: { userId } },
           },
+          savedBy: { where: { userId } },
+          ratings: { where: { userId } },
         },
       },
-    });
+    };
 
-    return saved.map((s) => {
-      const formatted = this.memesService.formatMeme(s.meme, userId);
-      return {
-        ...formatted,
-        savedAt: s.createdAt,
-      };
-    });
+    const formatList = (saved: any[]) =>
+      saved.map((s) => {
+        const formatted = this.memesService.formatMeme(s.meme, userId);
+        return {
+          ...formatted,
+          savedAt: s.createdAt,
+        };
+      });
+
+    if (page === undefined && limit === undefined) {
+      const saved = await this.prisma.savedMeme.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        include,
+      });
+      return formatList(saved);
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 24));
+    const skip = (safePage - 1) * safeLimit;
+
+    const [total, saved] = await Promise.all([
+      this.prisma.savedMeme.count({ where }),
+      this.prisma.savedMeme.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: safeLimit,
+        include,
+      }),
+    ]);
+
+    return {
+      data: formatList(saved),
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit),
+        hasMore: safePage * safeLimit < total,
+      },
+    };
   }
 
   async getPublicProfile(username: string) {
@@ -353,7 +452,7 @@ export class UsersService {
           status: MemeStatus.ACTIVE,
         },
         orderBy: { createdAt: 'desc' },
-        take: 60,
+        take: 24,
         include: memeInclude,
       }),
       this.prisma.rating.findMany({
@@ -363,7 +462,7 @@ export class UsersService {
           meme: { status: MemeStatus.ACTIVE },
         },
         orderBy: { updatedAt: 'desc' },
-        take: 60,
+        take: 24,
         include: {
           meme: { include: memeInclude },
         },
@@ -374,7 +473,7 @@ export class UsersService {
           meme: { status: MemeStatus.ACTIVE },
         },
         orderBy: { createdAt: 'desc' },
-        take: 60,
+        take: 24,
         include: {
           meme: { include: memeInclude },
         },
@@ -404,6 +503,131 @@ export class UsersService {
       memes: uploadedMemes.map((m) => this.memesService.formatMeme(m)),
       starredMemes,
       savedMemes,
+    };
+  }
+
+  async getPublicProfileMemes(
+    username: string,
+    tab: 'uploaded' | 'starred' | 'saved' = 'uploaded',
+    page = 1,
+    limit = 24,
+  ) {
+    const cleanUsername = username.replace(/^@+/, '').trim().toLowerCase();
+    const user = await this.prisma.user.findFirst({
+      where: {
+        username: cleanUsername,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Kullanıcı bulunamadı');
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 24));
+    const skip = (safePage - 1) * safeLimit;
+
+    const memeInclude = {
+      tags: { include: { tag: true } },
+      uploader: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          avatarEmoji: true,
+          avatarBg: true,
+        },
+      },
+    };
+
+    if (tab === 'starred') {
+      const where = {
+        userId: user.id,
+        isActive: true,
+        meme: { status: MemeStatus.ACTIVE },
+      };
+      const [total, ratings] = await Promise.all([
+        this.prisma.rating.count({ where }),
+        this.prisma.rating.findMany({
+          where,
+          orderBy: { updatedAt: 'desc' },
+          skip,
+          take: safeLimit,
+          include: { meme: { include: memeInclude } },
+        }),
+      ]);
+      return {
+        data: ratings.map((r) => ({
+          ...this.memesService.formatMeme(r.meme),
+          userScore: r.score,
+        })),
+        pagination: {
+          page: safePage,
+          limit: safeLimit,
+          total,
+          totalPages: Math.ceil(total / safeLimit),
+          hasMore: safePage * safeLimit < total,
+        },
+      };
+    }
+
+    if (tab === 'saved') {
+      const where = {
+        userId: user.id,
+        meme: { status: MemeStatus.ACTIVE },
+      };
+      const [total, saved] = await Promise.all([
+        this.prisma.savedMeme.count({ where }),
+        this.prisma.savedMeme.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: safeLimit,
+          include: { meme: { include: memeInclude } },
+        }),
+      ]);
+      return {
+        data: saved.map((s) => ({
+          ...this.memesService.formatMeme(s.meme),
+          savedAt: s.createdAt,
+        })),
+        pagination: {
+          page: safePage,
+          limit: safeLimit,
+          total,
+          totalPages: Math.ceil(total / safeLimit),
+          hasMore: safePage * safeLimit < total,
+        },
+      };
+    }
+
+    const where = {
+      uploaderId: user.id,
+      status: MemeStatus.ACTIVE,
+    };
+    const [total, uploadedMemes] = await Promise.all([
+      this.prisma.meme.count({ where }),
+      this.prisma.meme.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: safeLimit,
+        include: memeInclude,
+      }),
+    ]);
+
+    return {
+      data: uploadedMemes.map((m) => this.memesService.formatMeme(m)),
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit),
+        hasMore: safePage * safeLimit < total,
+      },
     };
   }
 

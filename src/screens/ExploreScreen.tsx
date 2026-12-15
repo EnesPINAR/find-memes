@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Sharing from 'expo-sharing';
-import { ArrowLeft, Search, X, Plus, Shuffle } from 'lucide-react-native';
+import { ArrowLeft, Search, X, Plus, Shuffle, Clapperboard } from 'lucide-react-native';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
 import {
   CartoonCard,
@@ -28,6 +28,7 @@ import {
 import { PopularTagsBar } from '../components/cartoon/PopularTagsBar';
 import { MasonrySkeletonGrid, MasonrySkeletonCard } from '../components/cartoon/CartoonSkeleton';
 import { ExploreMasonryPin } from '../components/explore/ExploreMasonryPin';
+import { ExploreReelsFeed } from '../components/explore/ExploreReelsFeed';
 import { ExploreDetailModal } from '../components/explore/ExploreDetailModal';
 import { ExploreFullscreenModal } from '../components/explore/ExploreFullscreenModal';
 import { ExploreReportModal } from '../components/explore/ExploreReportModal';
@@ -61,6 +62,7 @@ const EXPLORE_PAGE_SIZE = 24;
 let cachedExploreMemes: MemeItem[] = [];
 let cachedExplorePage = 1;
 let cachedExploreHasMore = true;
+let cachedExploreSeed = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 const normalizeExploreItems = (rawItems: MemeItem[]): MemeItem[] =>
   rawItems.map((m) => ({
@@ -218,6 +220,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const [filterQuery, setFilterQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [viewMode, setViewMode] = useState<'reels' | 'grid'>('reels');
 
   // Live memes loaded from backend API (Prisma / PostgreSQL)
   const [memes, setMemes] = useState<MemeItem[]>(cachedExploreMemes);
@@ -233,6 +236,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const isLoadingMoreRef = useRef<boolean>(false);
   const isInitialLoadingRef = useRef<boolean>(false);
   const measuringIdsRef = useRef<Set<string>>(new Set());
+
+  const tagsParam = useMemo(
+    () => (selectedTags.length > 0 ? selectedTags.join(',') : undefined),
+    [selectedTags]
+  );
+  const activeTagsParamRef = useRef<string | undefined>(tagsParam);
+  const fetchSeqRef = useRef<number>(0);
+  const hasMountedTagsRef = useRef<boolean>(false);
+  const exploreSeedRef = useRef<string>(cachedExploreSeed);
 
   // Dynamic measured aspect ratios (width / height) for newly uploaded images
   const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>(
@@ -274,101 +286,151 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }, []);
 
   // Load live memes from backend database (page 1 refresh or full reset)
-  const loadLiveMemes = useCallback(async (options?: { reset?: boolean }) => {
-    isInitialLoadingRef.current = true;
-    try {
-      let res: any;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          res = await memesApi.getExplore(undefined, 1, EXPLORE_PAGE_SIZE, 'latest');
-          break;
-        } catch (attemptErr) {
-          if (attempt === 0 && cachedExploreMemes.length === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 600));
-            continue;
+  const loadLiveMemes = useCallback(
+    async (options?: { reset?: boolean; tags?: string }) => {
+      const effectiveTags =
+        options && 'tags' in options ? options.tags : activeTagsParamRef.current;
+      const seq = ++fetchSeqRef.current;
+      isInitialLoadingRef.current = true;
+
+      try {
+        let res: any;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            res = await memesApi.getExplore(
+              effectiveTags,
+              1,
+              EXPLORE_PAGE_SIZE,
+              'trending',
+              exploreSeedRef.current
+            );
+            break;
+          } catch (attemptErr) {
+            if (attempt === 0 && cachedExploreMemes.length === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 600));
+              continue;
+            }
+            throw attemptErr;
           }
-          throw attemptErr;
+        }
+
+        if (seq !== fetchSeqRef.current) return;
+
+        const rawItems: MemeItem[] = Array.isArray(res)
+          ? res
+          : (res as any)?.data || [];
+        const items = normalizeExploreItems(rawItems);
+        const nextHasMore =
+          typeof (res as any)?.meta?.hasNextPage === 'boolean'
+            ? (res as any).meta.hasNextPage
+            : items.length >= EXPLORE_PAGE_SIZE;
+
+        const shouldReset =
+          Boolean(options?.reset) ||
+          Boolean(effectiveTags) ||
+          pageRef.current <= 1 ||
+          cachedExploreMemes.length === 0;
+
+        if (shouldReset) {
+          if (!effectiveTags) {
+            cachedExploreMemes = items;
+            cachedExplorePage = 1;
+            cachedExploreHasMore = nextHasMore;
+          }
+          pageRef.current = 1;
+          hasMoreRef.current = nextHasMore;
+          setHasMore(nextHasMore);
+          setMemes(items);
+
+          const avgMap: Record<string, number> = {};
+          const userMap: Record<string, number> = {};
+          for (const m of items) {
+            avgMap[m.id] = typeof m.rating === 'number' ? m.rating : 0;
+            userMap[m.id] =
+              typeof (m as any).userRating === 'number'
+                ? (m as any).userRating
+                : 0;
+          }
+          setRatingsMap(avgMap);
+          setUserRatingsMap(userMap);
+        } else {
+          const page1Map = new Map(items.map((m) => [m.id, m]));
+          const newFront = items.filter(
+            (m) => !cachedExploreMemes.some((existing) => existing.id === m.id)
+          );
+          const updatedTail = cachedExploreMemes.map(
+            (existing) => page1Map.get(existing.id) || existing
+          );
+          const merged = [...newFront, ...updatedTail];
+
+          cachedExploreMemes = merged;
+          setMemes(merged);
+
+          setRatingsMap((prev) => {
+            const next = { ...prev };
+            for (const m of items) {
+              next[m.id] = typeof m.rating === 'number' ? m.rating : 0;
+            }
+            return next;
+          });
+          setUserRatingsMap((prev) => {
+            const next = { ...prev };
+            for (const m of items) {
+              next[m.id] =
+                typeof (m as any).userRating === 'number'
+                  ? (m as any).userRating
+                  : 0;
+            }
+            return next;
+          });
+        }
+
+        setLoadError(null);
+        setLoadMoreError(null);
+      } catch (err: any) {
+        if (seq !== fetchSeqRef.current) return;
+        console.warn('Explore live memes error:', err);
+        setLoadError(err?.message || 'Sunucuya bağlanılamadı.');
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          isInitialLoadingRef.current = false;
+          setIsLoading(false);
+          setIsRefreshing(false);
         }
       }
-      const rawItems: MemeItem[] = Array.isArray(res) ? res : (res as any)?.data || [];
-      const items = normalizeExploreItems(rawItems);
-      const nextHasMore =
-        typeof (res as any)?.meta?.hasNextPage === 'boolean'
-          ? (res as any).meta.hasNextPage
-          : items.length >= EXPLORE_PAGE_SIZE;
-
-      const shouldReset =
-        Boolean(options?.reset) || pageRef.current <= 1 || cachedExploreMemes.length === 0;
-
-      if (shouldReset) {
-        cachedExploreMemes = items;
-        cachedExplorePage = 1;
-        pageRef.current = 1;
-        cachedExploreHasMore = nextHasMore;
-        hasMoreRef.current = nextHasMore;
-        setHasMore(nextHasMore);
-        setMemes(items);
-
-        const avgMap: Record<string, number> = {};
-        const userMap: Record<string, number> = {};
-        for (const m of items) {
-          avgMap[m.id] = typeof m.rating === 'number' ? m.rating : 0;
-          userMap[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
-        }
-        setRatingsMap(avgMap);
-        setUserRatingsMap(userMap);
-      } else {
-        const page1Map = new Map(items.map((m) => [m.id, m]));
-        const newFront = items.filter(
-          (m) => !cachedExploreMemes.some((existing) => existing.id === m.id)
-        );
-        const updatedTail = cachedExploreMemes.map((existing) => page1Map.get(existing.id) || existing);
-        const merged = [...newFront, ...updatedTail];
-
-        cachedExploreMemes = merged;
-        setMemes(merged);
-
-        setRatingsMap((prev) => {
-          const next = { ...prev };
-          for (const m of items) {
-            next[m.id] = typeof m.rating === 'number' ? m.rating : 0;
-          }
-          return next;
-        });
-        setUserRatingsMap((prev) => {
-          const next = { ...prev };
-          for (const m of items) {
-            next[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
-          }
-          return next;
-        });
-      }
-
-      setLoadError(null);
-      setLoadMoreError(null);
-    } catch (err: any) {
-      console.warn('Explore live memes error:', err);
-      setLoadError(err?.message || 'Sunucuya bağlanılamadı.');
-    } finally {
-      isInitialLoadingRef.current = false;
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   const loadMoreMemes = useCallback(async () => {
-    if (isLoadingMoreRef.current || isInitialLoadingRef.current || !hasMoreRef.current) {
+    if (
+      isLoadingMoreRef.current ||
+      isInitialLoadingRef.current ||
+      !hasMoreRef.current
+    ) {
       return;
     }
 
+    const requestTags = activeTagsParamRef.current;
+    const seq = fetchSeqRef.current;
     isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
     setLoadMoreError(null);
 
     const nextPage = pageRef.current + 1;
     try {
-      const res = await memesApi.getExplore(undefined, nextPage, EXPLORE_PAGE_SIZE, 'latest');
-      const rawItems: MemeItem[] = Array.isArray(res) ? res : (res as any)?.data || [];
+      const res = await memesApi.getExplore(
+        requestTags,
+        nextPage,
+        EXPLORE_PAGE_SIZE,
+        'trending',
+        exploreSeedRef.current
+      );
+      if (seq !== fetchSeqRef.current) return;
+
+      const rawItems: MemeItem[] = Array.isArray(res)
+        ? res
+        : (res as any)?.data || [];
       const items = normalizeExploreItems(rawItems);
       const nextHasMore =
         typeof (res as any)?.meta?.hasNextPage === 'boolean'
@@ -376,17 +438,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           : items.length >= EXPLORE_PAGE_SIZE;
 
       pageRef.current = nextPage;
-      cachedExplorePage = nextPage;
       hasMoreRef.current = nextHasMore;
-      cachedExploreHasMore = nextHasMore;
       setHasMore(nextHasMore);
+      if (!requestTags) {
+        cachedExplorePage = nextPage;
+        cachedExploreHasMore = nextHasMore;
+      }
 
       if (items.length > 0) {
         setMemes((prev) => {
           const existingIds = new Set(prev.map((m) => m.id));
           const uniqueNew = items.filter((m) => !existingIds.has(m.id));
           const updated = [...prev, ...uniqueNew];
-          cachedExploreMemes = updated;
+          if (!requestTags) {
+            cachedExploreMemes = updated;
+          }
           return updated;
         });
 
@@ -400,12 +466,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         setUserRatingsMap((prev) => {
           const next = { ...prev };
           for (const m of items) {
-            next[m.id] = typeof (m as any).userRating === 'number' ? (m as any).userRating : 0;
+            next[m.id] =
+              typeof (m as any).userRating === 'number'
+                ? (m as any).userRating
+                : 0;
           }
           return next;
         });
       }
     } catch (err: any) {
+      if (seq !== fetchSeqRef.current) return;
       console.warn('Explore load more error:', err);
       setLoadMoreError(err?.message || 'Daha fazla meme yüklenemedi.');
     } finally {
@@ -414,6 +484,27 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
   }, []);
 
+  useEffect(() => {
+    activeTagsParamRef.current = tagsParam;
+    if (!hasMountedTagsRef.current) {
+      hasMountedTagsRef.current = true;
+      if (!tagsParam) return;
+    }
+
+    if (!tagsParam && cachedExploreMemes.length > 0) {
+      setMemes(cachedExploreMemes);
+      pageRef.current = cachedExplorePage;
+      hasMoreRef.current = cachedExploreHasMore;
+      setHasMore(cachedExploreHasMore);
+      setIsLoading(false);
+      loadLiveMemes({ tags: undefined });
+      return;
+    }
+
+    setIsLoading(true);
+    loadLiveMemes({ reset: true, tags: tagsParam });
+  }, [tagsParam, loadLiveMemes]);
+
   useFocusEffect(
     useCallback(() => {
       loadLiveMemes();
@@ -421,6 +512,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   );
 
   const onRefresh = useCallback(() => {
+    const nextSeed = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    cachedExploreSeed = nextSeed;
+    exploreSeedRef.current = nextSeed;
     setIsRefreshing(true);
     loadLiveMemes({ reset: true });
   }, [loadLiveMemes]);
@@ -848,7 +942,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setSuggestedTagsList((prev) => prev.filter((t) => t !== tagToRemove));
   };
 
-  const handleSubmitTagSuggestions = () => {
+  const handleSubmitTagSuggestions = async () => {
     if (!activeMeme) return;
     const pending = suggestTagInput.replace(/#/g, '').trim();
     const finalTags = [...suggestedTagsList];
@@ -875,16 +969,41 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       return;
     }
 
-    setTagSuggestModalVisible(false);
-    finalTags.forEach(async (tag) => {
+    const succeeded: string[] = [];
+    const failed: { tag: string; reason: string }[] = [];
+
+    for (const tag of finalTags) {
       try {
         await memesApi.suggestTag(activeMeme.id, tag);
-      } catch (err) {
-        console.warn('API tag suggestion error:', err);
+        succeeded.push(tag);
+      } catch (err: any) {
+        failed.push({
+          tag,
+          reason: err?.message || 'Etiket gönderilemedi.',
+        });
       }
-    });
-    const formattedTags = finalTags.map((t) => `#${t}`).join(', ');
-    const msg = `Önerdiğiniz etiketler (${formattedTags}) incelenmek üzere gönderildi. Sistem tarafından onaylandığında meme'e dahil edilecektir! ✨`;
+    }
+
+    if (succeeded.length === 0) {
+      setSuggestTagError(
+        failed[0]?.reason || 'Etiket önerisi gönderilemedi.'
+      );
+      return;
+    }
+
+    setTagSuggestModalVisible(false);
+    setSuggestTagInput('');
+    setSuggestedTagsList([]);
+    setSuggestTagError(null);
+
+    const formattedTags = succeeded.map((t) => `#${t}`).join(', ');
+    let msg = `Önerdiğiniz etiketler (${formattedTags}) incelenmek üzere gönderildi. Sistem tarafından onaylandığında meme'e dahil edilecektir! ✨`;
+    if (failed.length > 0) {
+      const failedText = failed
+        .map((f) => `#${f.tag} (${f.reason})`)
+        .join(', ');
+      msg += `\n\nGönderilemeyenler: ${failedText}`;
+    }
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       setTimeout(() => window.alert(msg), 150);
     } else {
@@ -957,6 +1076,18 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             }
           />
         </View>
+
+        <Pressable
+          onPress={() => setViewMode('reels')}
+          style={styles.randomBtnWrap}
+          accessibilityLabel="Reels Görünümüne Geç"
+        >
+          <View pointerEvents="none" style={styles.randomBtnShadow} />
+          <View style={[styles.randomBtnFace, { backgroundColor: CARTOON_COLORS.cyan }]}>
+            <CartoonCornerGloss size="xs" top={2} left={3} />
+            <Clapperboard size={17} color="#000000" strokeWidth={2.7} />
+          </View>
+        </Pressable>
 
         <Pressable
           onPress={handleRandomMeme}
@@ -1113,38 +1244,93 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     [masonryChunks.length, ratingsMap, handleOpenMemeDetail, paginationSkeletons]
   );
 
+  const isOverlayModalOpen =
+    reportModalVisible ||
+    tagSuggestModalVisible ||
+    Boolean(adminEditTarget) ||
+    Boolean(adminDeleteTarget);
+
   return (
-    <View style={[styles.safeArea, { paddingTop: topInset }]}>
-      <FlatList
-        data={feedData}
-        keyExtractor={(item) => item.id}
-        renderItem={renderChunkItem}
-        ListHeaderComponent={listHeaderElement}
-        ListEmptyComponent={listEmptyElement}
-        ListFooterComponent={listFooterElement ?? undefined}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        initialNumToRender={2}
-        maxToRenderPerBatch={2}
-        windowSize={5}
-        updateCellsBatchingPeriod={50}
-        removeClippedSubviews={Platform.OS === 'android'}
-        onEndReached={() => {
-          if (!loadMoreError && filteredMemes.length > 0) {
-            loadMoreMemes();
+    <View
+      style={[
+        styles.safeArea,
+        viewMode === 'reels'
+          ? { backgroundColor: '#0B0F19', paddingTop: 0 }
+          : { paddingTop: topInset },
+      ]}
+    >
+      {viewMode === 'reels' ? (
+        <ExploreReelsFeed
+          memes={filteredMemes}
+          isLoading={isLoading}
+          isRefreshing={isRefreshing}
+          isLoadingMore={isLoadingMore}
+          loadError={loadError}
+          onRefresh={onRefresh}
+          onLoadMore={loadMoreMemes}
+          onRetry={() => {
+            setIsLoading(true);
+            loadLiveMemes();
+          }}
+          ratingsMap={ratingsMap}
+          userRatingsMap={userRatingsMap}
+          savedMemeIds={savedMemeIds}
+          isAdmin={isAdmin}
+          isOverlayModalOpen={isOverlayModalOpen}
+          topInset={topInset}
+          filterQuery={filterQuery}
+          selectedTags={selectedTags}
+          fallbackTags={fallbackTagsByFrequency}
+          onChangeFilterQuery={setFilterQuery}
+          onSubmitSearch={handleSearchSubmit}
+          onToggleTag={handleToggleTagFilter}
+          onClearTags={() => setSelectedTags([])}
+          onBackToHome={onBackToHome}
+          onSwitchToGrid={() => setViewMode('grid')}
+          onOpenAddMeme={() =>
+            onOpenAddMeme(selectedTags[0] || filterQuery || '')
           }
-        }}
-        onEndReachedThreshold={0.8}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            tintColor={CARTOON_COLORS.orange}
-            colors={[CARTOON_COLORS.orange]}
-          />
-        }
-      />
+          onRate={handleRateMeme}
+          onToggleSave={(id) => onToggleSaveMeme && onToggleSaveMeme(id)}
+          onShare={handleShareMeme}
+          onOpenReport={handleOpenReportModal}
+          onOpenTagSuggest={handleOpenTagSuggestModal}
+          onOpenUserProfile={onOpenUserProfile}
+          onAdminEdit={(m) => setAdminEditTarget(m)}
+          onAdminDelete={(m) => setAdminDeleteTarget(m)}
+        />
+      ) : (
+        <FlatList
+          data={feedData}
+          keyExtractor={(item) => item.id}
+          renderItem={renderChunkItem}
+          ListHeaderComponent={listHeaderElement}
+          ListEmptyComponent={listEmptyElement}
+          ListFooterComponent={listFooterElement ?? undefined}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={2}
+          maxToRenderPerBatch={2}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
+          onEndReached={() => {
+            if (!loadMoreError && filteredMemes.length > 0) {
+              loadMoreMemes();
+            }
+          }}
+          onEndReachedThreshold={0.8}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+              tintColor={CARTOON_COLORS.orange}
+              colors={[CARTOON_COLORS.orange]}
+            />
+          }
+        />
+      )}
 
       {/* Compact Cartoon Meme Detail Popup Modal */}
       <ExploreDetailModal

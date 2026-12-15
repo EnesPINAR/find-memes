@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,8 @@ import {
   Share,
   Platform,
   useWindowDimensions,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Ban, Image as ImageIcon, MoreVertical, UserCheck, X } from 'lucide-react-native';
@@ -28,7 +30,7 @@ import {
   CARTOON_FONTS,
 } from '../components/cartoon/CartoonUI';
 import { MemeMasonryCard } from '../components/cartoon/MemeMasonryCard';
-import { ProfileHeroSkeleton } from '../components/cartoon/CartoonSkeleton';
+import { MasonrySkeletonGrid, ProfileHeroSkeleton } from '../components/cartoon/CartoonSkeleton';
 import {
   CartoonSegmentedTabs,
   CartoonSegmentedTabItem,
@@ -69,6 +71,7 @@ interface PublicProfileScreenProps {
 type PublicProfileTab = 'uploaded' | 'starred' | 'saved';
 
 const FALLBACK_RATIOS = [0.75, 1.15, 0.9, 0.68, 1.05, 0.8];
+const PROFILE_PAGE_SIZE = 24;
 
 function mapPublicMeme(m: any, fallbackUsername: string): MemeItem {
   const tags: string[] = Array.isArray(m.tags)
@@ -114,6 +117,23 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
   const [activeTab, setActiveTab] = useState<PublicProfileTab>('uploaded');
   const [isLoading, setIsLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [pages, setPages] = useState<Record<PublicProfileTab, number>>({
+    uploaded: 1,
+    starred: 1,
+    saved: 1,
+  });
+  const [hasMoreMap, setHasMoreMap] = useState<Record<PublicProfileTab, boolean>>({
+    uploaded: false,
+    starred: false,
+    saved: false,
+  });
+  const [totals, setTotals] = useState<Record<PublicProfileTab, number>>({
+    uploaded: 0,
+    starred: 0,
+    saved: 0,
+  });
+  const [loadingMoreTab, setLoadingMoreTab] = useState<PublicProfileTab | null>(null);
+  const loadingMoreRef = useRef(false);
 
   const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>({});
   const [activeMeme, setActiveMeme] = useState<MemeItem | null>(null);
@@ -164,12 +184,30 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
       setUploadedMemes(rawUploaded.map((m) => mapPublicMeme(m, data.username)));
       setStarredMemes(rawStarred.map((m) => mapPublicMeme(m, data.username)));
       setSavedMemes(rawSaved.map((m) => mapPublicMeme(m, data.username)));
+
+      const totalUploaded = data.stats?.uploadedCount ?? rawUploaded.length;
+      const totalStarred = data.stats?.starredCount ?? rawStarred.length;
+      const totalSaved = data.stats?.savedCount ?? rawSaved.length;
+      setTotals({
+        uploaded: totalUploaded,
+        starred: totalStarred,
+        saved: totalSaved,
+      });
+      setPages({ uploaded: 1, starred: 1, saved: 1 });
+      setHasMoreMap({
+        uploaded: rawUploaded.length < totalUploaded,
+        starred: rawStarred.length < totalStarred,
+        saved: rawSaved.length < totalSaved,
+      });
     } catch (err: any) {
       setErrorText(err?.message || 'Kullanıcı profili yüklenemedi.');
       setProfile(null);
       setUploadedMemes([]);
       setStarredMemes([]);
       setSavedMemes([]);
+      setTotals({ uploaded: 0, starred: 0, saved: 0 });
+      setPages({ uploaded: 1, starred: 1, saved: 1 });
+      setHasMoreMap({ uploaded: false, starred: false, saved: false });
     } finally {
       setIsLoading(false);
     }
@@ -196,23 +234,23 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
       {
         key: 'uploaded',
         label: 'Eklenen',
-        countText: uploadedMemes.length,
+        countText: totals.uploaded,
         activeColor: CARTOON_COLORS.yellow,
       },
       {
         key: 'starred',
         label: 'Yıldızlanan',
-        countText: `${starredMemes.length} ★`,
+        countText: `${totals.starred} ★`,
         activeColor: CARTOON_COLORS.orange,
       },
       {
         key: 'saved',
         label: 'Kaydedilen',
-        countText: savedMemes.length,
+        countText: totals.saved,
         activeColor: CARTOON_COLORS.cyan,
       },
     ],
-    [uploadedMemes.length, starredMemes.length, savedMemes.length]
+    [totals.uploaded, totals.starred, totals.saved]
   );
 
   const effectiveWidth = Platform.OS === 'web' && windowWidth > 500 ? 393 : windowWidth;
@@ -365,7 +403,72 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
 
   const cleanUsername = (profile?.username || username).replace(/^@+/, '');
   const uploaderHandle = `@${(activeMeme?.uploaderNickname || cleanUsername).replace(/^@+/, '')}`;
-  const uploadedCount = profile?.stats?.uploadedCount ?? uploadedMemes.length;
+  const uploadedCount = totals.uploaded;
+
+  const loadMoreActiveTab = useCallback(async () => {
+    const tab = activeTab;
+    if (loadingMoreRef.current || !hasMoreMap[tab] || !profile) return;
+
+    loadingMoreRef.current = true;
+    setLoadingMoreTab(tab);
+    const nextPage = (pages[tab] || 1) + 1;
+
+    try {
+      const targetUser = profile.username || username;
+      const res = await usersApi.getPublicProfileMemes(
+        targetUser,
+        tab,
+        nextPage,
+        PROFILE_PAGE_SIZE
+      );
+      const mapped = (Array.isArray(res?.data) ? res.data : []).map((m) =>
+        mapPublicMeme(m, targetUser)
+      );
+
+      const appendUnique = (prev: MemeItem[]) => {
+        const seen = new Set(prev.map((x) => x.id));
+        const next = [...prev];
+        for (const item of mapped) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            next.push(item);
+          }
+        }
+        return next;
+      };
+
+      if (tab === 'uploaded') {
+        setUploadedMemes(appendUnique);
+      } else if (tab === 'starred') {
+        setStarredMemes(appendUnique);
+      } else {
+        setSavedMemes(appendUnique);
+      }
+
+      setPages((prev) => ({ ...prev, [tab]: nextPage }));
+      setHasMoreMap((prev) => ({ ...prev, [tab]: Boolean(res?.pagination?.hasMore) }));
+      if (typeof res?.pagination?.total === 'number') {
+        setTotals((prev) => ({ ...prev, [tab]: res.pagination.total }));
+      }
+    } catch (err) {
+      console.warn('PublicProfile loadMore error:', err);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMoreTab(null);
+    }
+  }, [activeTab, hasMoreMap, pages, profile, username]);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (layoutMeasurement.height + contentOffset.y);
+      if (distanceFromBottom < 450) {
+        void loadMoreActiveTab();
+      }
+    },
+    [loadMoreActiveTab]
+  );
 
   const emptyMessage =
     activeTab === 'starred'
@@ -410,6 +513,8 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={100}
+          onScroll={handleScroll}
         >
           <ProfileHeroSkeleton />
         </ScrollView>
@@ -430,6 +535,8 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={100}
+          onScroll={handleScroll}
         >
           {/* Profile Hero Card */}
           <CartoonCard
@@ -517,6 +624,12 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
               </View>
             </View>
           )}
+
+          {loadingMoreTab === activeTab ? (
+            <View style={{ marginTop: 12 }}>
+              <MasonrySkeletonGrid theme="dark" count={2} />
+            </View>
+          ) : null}
         </ScrollView>
       )}
 
@@ -669,10 +782,18 @@ export const PublicProfileScreen: React.FC<PublicProfileScreenProps> = ({
           );
         }}
         onMemeDeleted={(memeId) => {
+          const hadUp = uploadedMemes.some((m) => m.id === memeId);
+          const hadSt = starredMemes.some((m) => m.id === memeId);
+          const hadSv = savedMemes.some((m) => m.id === memeId);
           const remove = (list: MemeItem[]) => list.filter((m) => m.id !== memeId);
           setUploadedMemes(remove);
           setStarredMemes(remove);
           setSavedMemes(remove);
+          setTotals((prev) => ({
+            uploaded: hadUp ? Math.max(0, prev.uploaded - 1) : prev.uploaded,
+            starred: hadSt ? Math.max(0, prev.starred - 1) : prev.starred,
+            saved: hadSv ? Math.max(0, prev.saved - 1) : prev.saved,
+          }));
           setActiveMeme((prev) => (prev && prev.id === memeId ? null : prev));
         }}
       />

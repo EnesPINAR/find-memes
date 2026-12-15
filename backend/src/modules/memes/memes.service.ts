@@ -14,6 +14,34 @@ import { MemeDeleteRequestDto } from './dto/delete-request.dto';
 import { MemeStatus, RequestStatus, Role, Prisma } from '@prisma/client';
 import { assertCleanContent } from '../../common/utils/content-filter';
 
+function fnv1aHash(str: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function createSeededRng(seedStr: string): () => number {
+  let a = fnv1aHash(seedStr) || 1;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleInPlace<T>(arr: T[], rng: () => number): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 @Injectable()
 export class MemesService {
   constructor(
@@ -268,53 +296,166 @@ export class MemesService {
       };
     }
 
-    // Sorting
-    let orderBy: Prisma.MemeOrderByWithRelationInput[] = [];
-    switch (query.sort) {
-      case 'latest':
-        orderBy = [{ createdAt: 'desc' }];
-        break;
-      case 'top':
-        orderBy = [{ rating: 'desc' }, { ratingCount: 'desc' }];
-        break;
-      case 'trending':
-      default:
-        orderBy = [{ ratingCount: 'desc' }, { rating: 'desc' }, { createdAt: 'desc' }];
-        break;
+    const memeInclude = {
+      tags: { include: { tag: true } },
+      uploader: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          avatarEmoji: true,
+          avatarBg: true,
+        },
+      },
+      ...(currentUserId
+        ? {
+            savedBy: { where: { userId: currentUserId } },
+            ratings: { where: { userId: currentUserId } },
+          }
+        : {}),
+    };
+
+    if (query.sort === 'latest' || query.sort === 'top') {
+      const orderBy: Prisma.MemeOrderByWithRelationInput[] =
+        query.sort === 'latest'
+          ? [{ createdAt: 'desc' }]
+          : [{ rating: 'desc' }, { ratingCount: 'desc' }];
+
+      const [memes, total] = await Promise.all([
+        this.prisma.meme.findMany({
+          where,
+          orderBy,
+          skip,
+          take: limit,
+          include: memeInclude,
+        }),
+        this.prisma.meme.count({ where }),
+      ]);
+
+      return {
+        data: memes.map((m) => this.formatMeme(m, currentUserId)),
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: page * limit < total,
+        },
+      };
     }
 
-    const [memes, total] = await Promise.all([
-      this.prisma.meme.findMany({
-        where,
-        orderBy,
-        skip,
-        take: limit,
-        include: {
-          tags: { include: { tag: true } },
-          uploader: {
-            select: {
-              id: true,
-              username: true,
-              fullName: true,
-              avatarEmoji: true,
-              avatarBg: true,
-            },
-          },
-          ...(currentUserId
-            ? {
-                savedBy: { where: { userId: currentUserId } },
-                ratings: { where: { userId: currentUserId } },
-              }
-            : {}),
-        },
-      }),
-      this.prisma.meme.count({ where }),
-    ]);
+    // Trending / Popularity + Discovery (3:1 interleave) algorithm
+    const candidates = await this.prisma.meme.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 2500,
+      select: {
+        id: true,
+        rating: true,
+        ratingCount: true,
+        createdAt: true,
+        _count: { select: { savedBy: true } },
+      },
+    });
 
-    const formattedMemes = memes.map((m) => this.formatMeme(m, currentUserId));
+    const total = candidates.length;
+    if (total === 0) {
+      return {
+        data: [],
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+          hasNextPage: false,
+        },
+      };
+    }
+
+    const nowMs = Date.now();
+    const scored = candidates
+      .map((m) => {
+        const ageDays = Math.max(
+          0,
+          (nowMs - m.createdAt.getTime()) / (1000 * 60 * 60 * 24),
+        );
+        const freshnessBoost = Math.max(0, 3.0 * Math.exp(-ageDays / 10));
+        const popularityScore =
+          m.rating * Math.log2(m.ratingCount + 1) * 3.0 +
+          m._count.savedBy * 1.8 +
+          freshnessBoost;
+        return {
+          id: m.id,
+          popularityScore,
+          createdAtMs: m.createdAt.getTime(),
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.popularityScore - a.popularityScore || b.createdAtMs - a.createdAtMs,
+      );
+
+    const popularSplit = Math.ceil(scored.length * 0.65);
+    const popularPool = scored.slice(0, popularSplit).map((x) => x.id);
+    const discoveryPool = scored.slice(popularSplit).map((x) => x.id);
+
+    const hourlyKey = new Date().toISOString().slice(0, 13);
+    const rng = createSeededRng(`${query.seed?.trim() || hourlyKey}:${query.tags || ''}`);
+
+    // Shuffle popular pool gently within bands of 8 so it feels organic rather than a rigid leaderboard
+    const bandSize = 8;
+    const organicPopular: string[] = [];
+    for (let i = 0; i < popularPool.length; i += bandSize) {
+      const band = popularPool.slice(i, i + bandSize);
+      organicPopular.push(...shuffleInPlace(band, rng));
+    }
+
+    // Fully shuffle discovery pool so every less-popular post gets a fair chance
+    shuffleInPlace(discoveryPool, rng);
+
+    // Interleave strictly 3 Popular : 1 Discovery (every 4th post is a discovery post)
+    const interleavedIds: string[] = [];
+    let pIdx = 0;
+    let dIdx = 0;
+    while (pIdx < organicPopular.length || dIdx < discoveryPool.length) {
+      for (let k = 0; k < 3 && pIdx < organicPopular.length; k++) {
+        interleavedIds.push(organicPopular[pIdx++]);
+      }
+      if (dIdx < discoveryPool.length) {
+        interleavedIds.push(discoveryPool[dIdx++]);
+      }
+      if (pIdx >= organicPopular.length && dIdx < discoveryPool.length) {
+        while (dIdx < discoveryPool.length) {
+          interleavedIds.push(discoveryPool[dIdx++]);
+        }
+      }
+    }
+
+    const pageIds = interleavedIds.slice(skip, skip + limit);
+    if (pageIds.length === 0) {
+      return {
+        data: [],
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: false,
+        },
+      };
+    }
+
+    const memes = await this.prisma.meme.findMany({
+      where: { id: { in: pageIds } },
+      include: memeInclude,
+    });
+    const memeById = new Map(memes.map((m) => [m.id, m]));
+    const orderedMemes = pageIds
+      .map((id) => memeById.get(id))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m));
 
     return {
-      data: formattedMemes,
+      data: orderedMemes.map((m) => this.formatMeme(m, currentUserId)),
       meta: {
         total,
         page,

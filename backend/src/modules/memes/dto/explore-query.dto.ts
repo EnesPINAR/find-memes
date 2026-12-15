@@ -47,4 +47,11 @@ export class ExploreQueryDto {
   @IsOptional()
   @IsString()
   uploader?: string;
+
+  @ApiPropertyOptional({
+    description: 'Sayfalama boyunca tutarlı keşfet karışımı için oturum tohumu (seed)',
+  })
+  @IsOptional()
+  @IsString()
+  seed?: string;
 }

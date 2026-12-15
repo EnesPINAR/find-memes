@@ -363,9 +363,11 @@ export const ReportMemeModal: React.FC<ReportMemeModalProps> = ({
 interface SuggestTagModalProps {
   visible: boolean;
   modalSafePadding: { paddingTop: number };
+  suggestedTags: string[];
   tagInput: string;
   onChangeTagInput: (val: string) => void;
   onAddTag: (raw: string) => void;
+  onRemoveTag: (tag: string) => void;
   errorText: string | null;
   onSubmit: () => void;
   onClose: () => void;
@@ -374,9 +376,11 @@ interface SuggestTagModalProps {
 export const SuggestTagModal: React.FC<SuggestTagModalProps> = ({
   visible,
   modalSafePadding,
+  suggestedTags,
   tagInput,
   onChangeTagInput,
   onAddTag,
+  onRemoveTag,
   errorText,
   onSubmit,
   onClose,
@@ -429,6 +433,50 @@ export const SuggestTagModal: React.FC<SuggestTagModalProps> = ({
                   onaylandığında bu meme&apos;e dahil edilecektir.
                 </Text>
               </View>
+
+              <Text style={styles.suggestSectionLabel}>
+                Önerilen Etiketler ({suggestedTags.length})
+              </Text>
+
+              {suggestedTags.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.suggestedTagsScroll}
+                  contentContainerStyle={styles.suggestedTagsRow}
+                >
+                  {suggestedTags.map((tag, idx) => (
+                    <View key={tag} style={styles.suggestedChipWrap}>
+                      <View style={styles.suggestedChipShadow} />
+                      <View
+                        style={[
+                          styles.suggestedChipFace,
+                          {
+                            backgroundColor:
+                              idx % 2 === 0
+                                ? CARTOON_COLORS.pastelYellow
+                                : CARTOON_COLORS.pastelGreen,
+                          },
+                        ]}
+                      >
+                        <CartoonCornerGloss size="xs" top={2} left={3} />
+                        <Text style={styles.suggestedChipText}>#{tag}</Text>
+                        <Pressable
+                          onPress={() => onRemoveTag(tag)}
+                          style={styles.suggestedChipRemove}
+                          hitSlop={6}
+                        >
+                          <X size={12} color="#000000" strokeWidth={3} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+              ) : (
+                <Text style={styles.suggestEmptyHint}>
+                  Henüz etiket eklemediniz. Aşağıdan yazıp Ekle butonuna basabilirsiniz.
+                </Text>
+              )}
 
               <View style={styles.suggestInputRow}>
                 <View style={styles.suggestTextInputBox}>
@@ -600,5 +648,71 @@ const styles = StyleSheet.create({
   },
   suggestAddBtnText: {
     fontSize: 13,
+  },
+  suggestSectionLabel: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 13,
+    color: '#000000',
+    marginBottom: 6,
+  },
+  suggestedTagsScroll: {
+    width: '100%',
+    flexGrow: 0,
+    marginBottom: 12,
+  },
+  suggestedTagsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 2,
+    paddingVertical: 4,
+  },
+  suggestedChipWrap: {
+    position: 'relative',
+    marginBottom: 2,
+  },
+  suggestedChipShadow: {
+    position: 'absolute',
+    top: 3,
+    left: 3,
+    width: '100%',
+    height: '100%',
+    borderRadius: 16,
+    backgroundColor: '#000000',
+    zIndex: 1,
+  },
+  suggestedChipFace: {
+    position: 'relative',
+    zIndex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#000000',
+    borderRadius: 16,
+    paddingLeft: 10,
+    paddingRight: 7,
+    paddingVertical: 4,
+    gap: 5,
+  },
+  suggestedChipText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 13,
+    color: '#000000',
+  },
+  suggestedChipRemove: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+    borderWidth: 1.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestEmptyHint: {
+    ...CARTOON_FONTS.semiBold,
+    fontSize: 12,
+    color: '#64748B',
+    marginBottom: 12,
   },
 });

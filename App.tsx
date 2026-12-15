@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Alert, ActivityIndicator, Platform, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationBar } from 'expo-navigation-bar';
@@ -22,6 +22,7 @@ import { SearchResultsScreen } from './src/screens/SearchResultsScreen';
 import { AddMemeScreen } from './src/screens/AddMemeScreen';
 import { ExploreScreen } from './src/screens/ExploreScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { SettingsScreen, SettingsSubPage } from './src/screens/SettingsScreen';
 import { PublicProfileScreen } from './src/screens/PublicProfileScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { AdminManagementScreen } from './src/screens/AdminManagementScreen';
@@ -37,6 +38,9 @@ import {
   memesApi,
   usersApi,
   getStoredToken,
+  getStoredRefreshToken,
+  saveTokens,
+  clearTokens,
   setUnauthorizedSessionHandler,
   UserProfile,
   isAdminOrCeo,
@@ -46,6 +50,27 @@ import {
 import { memeRequestsService } from './src/services/memeRequestsService';
 import { initializeAds, setAdsDisabledForUser } from './src/services/adManager';
 import { EulaAndSafetyModal } from './src/components/safety/EulaAndSafetyModal';
+import { BadgeCelebrationModal } from './src/components/profile/BadgeCelebrationModal';
+import { AccountSwitcherModal } from './src/components/AccountSwitcherModal';
+import {
+  SavedAccountMeta,
+  closeAccountSwitcher,
+  getAccountTokens,
+  getSavedAccounts,
+  isAccountSwitcherOpen,
+  loadSavedAccounts,
+  removeSavedAccount,
+  saveAccountSession,
+  subscribeAccountSwitcher,
+} from './src/services/accountSwitcherStore';
+import {
+  BadgeLevelUpEvent,
+  checkAndSyncUserBadges,
+  clearBadgeCelebrations,
+  dismissCurrentBadgeCelebration,
+  getBadgeCelebrationQueue,
+  subscribeBadgeCelebrations,
+} from './src/services/badgeCelebrationStore';
 import {
   initModerationStore,
   getModerationState,
@@ -68,6 +93,7 @@ export type RootStackParamList = {
   } | undefined;
   Explore: undefined;
   Profile: undefined;
+  Settings: { page?: SettingsSubPage } | undefined;
   PublicProfile: { username: string };
   Auth: undefined;
   AdminManagement: undefined;
@@ -177,14 +203,57 @@ export default function App() {
   const [activeDefaultTag, setActiveDefaultTag] = useState('');
   const [userNickname, setUserNickname] = useState('kullanici');
   const [savedMemeIds, setSavedMemeIds] = useState<string[]>([]);
+  const [badgeQueue, setBadgeQueue] = useState<BadgeLevelUpEvent[]>(
+    getBadgeCelebrationQueue()
+  );
+  const [switcherOpen, setSwitcherOpen] = useState<boolean>(isAccountSwitcherOpen());
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountMeta[]>(getSavedAccounts());
+  const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
+  const isSwitchingAccountRef = useRef(false);
+
+  useEffect(() => {
+    setBadgeQueue(getBadgeCelebrationQueue());
+    return subscribeBadgeCelebrations(() => {
+      setBadgeQueue(getBadgeCelebrationQueue());
+    });
+  }, []);
+
+  useEffect(() => {
+    void loadSavedAccounts();
+    setSwitcherOpen(isAccountSwitcherOpen());
+    setSavedAccounts(getSavedAccounts());
+    return subscribeAccountSwitcher(() => {
+      setSwitcherOpen(isAccountSwitcherOpen());
+      setSavedAccounts(getSavedAccounts());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      void saveAccountSession(currentUser);
+    }
+  }, [currentUser]);
 
   useEffect(() => {
     setAdsDisabledForUser(isAdminOrCeo(currentUser?.role));
     setBottomNavCeoMode(isCeoRole(currentUser?.role));
     if (currentUser?.id) {
       syncBlockedUsersFromBackend();
+      void checkAndSyncUserBadges(currentUser.id, currentUser.username, true);
     }
-  }, [currentUser?.id, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.username]);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && currentUser?.id) {
+        void checkAndSyncUserBadges(currentUser.id, currentUser.username);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [currentUser?.id, currentUser?.username]);
 
   const loadSavedMemeIds = async () => {
     try {
@@ -198,9 +267,11 @@ export default function App() {
 
   useEffect(() => {
     setUnauthorizedSessionHandler((reason) => {
+      if (isSwitchingAccountRef.current) return;
       setCurrentUser(null);
       setSavedMemeIds([]);
       setBottomNavCeoMode(false);
+      clearBadgeCelebrations();
       if (navigationRef.isReady()) {
         navigationRef.reset({ index: 0, routes: [{ name: 'Auth' }] });
       }
@@ -228,6 +299,7 @@ export default function App() {
           if (profile) {
             setCurrentUser(profile);
             setUserNickname(profile.username);
+            void saveAccountSession(profile);
             loadSavedMemeIds();
           }
         }
@@ -244,6 +316,7 @@ export default function App() {
   const handleAuthSuccess = (user: UserProfile) => {
     setCurrentUser(user);
     setUserNickname(user.username);
+    void saveAccountSession(user);
     loadSavedMemeIds();
     if (isAdminOrCeo(user.role)) {
       if (navigationRef.isReady()) {
@@ -262,24 +335,132 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    const loggedOutId = currentUser?.id;
     try {
       await authApi.logout();
     } finally {
+      if (loggedOutId) {
+        await removeSavedAccount(loggedOutId);
+      }
       setCurrentUser(null);
       setUserNickname('');
       setSavedMemeIds([]);
+      clearBadgeCelebrations();
       Alert.alert('Çıkış Yapıldı 👋', 'Hesabınızdan güvenli bir şekilde çıkış yapıldı.');
     }
   };
 
+  const handleSelectSavedAccount = async (target: SavedAccountMeta) => {
+    if (target.id === currentUser?.id || switchingAccountId) return;
+
+    const targetTokens = await getAccountTokens(target.id);
+    if (!targetTokens?.accessToken) {
+      Alert.alert(
+        'Oturum Bulunamadı',
+        `@${target.username} hesabının kayıtlı oturumu bulunamadı. Tekrar giriş yapmak ister misiniz?`,
+        [
+          { text: 'Vazgeç', style: 'cancel' },
+          {
+            text: 'Giriş Yap',
+            onPress: () => {
+              closeAccountSwitcher();
+              if (navigationRef.isReady()) {
+                navigationRef.navigate('Auth');
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    const prevAccess = await getStoredToken();
+    const prevRefresh = await getStoredRefreshToken();
+    if (currentUser) {
+      await saveAccountSession(currentUser, prevAccess, prevRefresh);
+    }
+
+    isSwitchingAccountRef.current = true;
+    setSwitchingAccountId(target.id);
+
+    try {
+      await clearTokens();
+      await saveTokens(targetTokens.accessToken, targetTokens.refreshToken);
+      const freshProfile = await authApi.getMe();
+
+      await saveAccountSession(freshProfile);
+      clearBadgeCelebrations();
+      setCurrentUser(freshProfile);
+      setUserNickname(freshProfile.username);
+      void loadSavedMemeIds();
+      closeAccountSwitcher();
+
+      if (navigationRef.isReady()) {
+        if (isAdminOrCeo(freshProfile.role)) {
+          navigationRef.reset({ index: 0, routes: [{ name: 'AdminManagement' }] });
+        } else {
+          navigationRef.reset({ index: 0, routes: [{ name: 'SearchHome' }] });
+        }
+      }
+    } catch {
+      await clearTokens();
+      if (prevAccess) {
+        await saveTokens(prevAccess, prevRefresh || undefined);
+      }
+      const expiredMsg = `@${target.username} hesabının oturumu sona ermiş. Tekrar giriş yapmak ister misiniz?`;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (window.confirm(expiredMsg)) {
+          closeAccountSwitcher();
+          if (navigationRef.isReady()) {
+            navigationRef.navigate('Auth');
+          }
+        }
+      } else {
+        Alert.alert('Oturum Süresi Dolmuş', expiredMsg, [
+          { text: 'Vazgeç', style: 'cancel' },
+          {
+            text: 'Giriş Yap',
+            onPress: () => {
+              closeAccountSwitcher();
+              if (navigationRef.isReady()) {
+                navigationRef.navigate('Auth');
+              }
+            },
+          },
+        ]);
+      }
+    } finally {
+      isSwitchingAccountRef.current = false;
+      setSwitchingAccountId(null);
+    }
+  };
+
+  const handleRemoveSavedAccount = async (target: SavedAccountMeta) => {
+    await removeSavedAccount(target.id);
+  };
+
+  const handleAddAccountFromSwitcher = async () => {
+    if (currentUser) {
+      await saveAccountSession(currentUser);
+    }
+    closeAccountSwitcher();
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('Auth');
+    }
+  };
+
   const handleToggleSaveMeme = async (memeId: string) => {
+    const wasSaved = savedMemeIds.includes(memeId);
     setSavedMemeIds((prev) =>
-      prev.includes(memeId)
+      wasSaved
         ? prev.filter((id) => id !== memeId)
         : [memeId, ...prev]
     );
     try {
       await memesApi.toggleSave(memeId);
+      if (!wasSaved && currentUser?.id) {
+        void checkAndSyncUserBadges(currentUser.id, currentUser.username, true);
+      }
     } catch (err) {
       console.warn('Toggle save failed:', err);
     }
@@ -547,6 +728,27 @@ export default function App() {
                   currentUser={currentUser}
                   onOpenDetectiveRequest={handleOpenDetectiveRequestById}
                   onOpenUserProfile={handleOpenUserProfile}
+                  onOpenSettings={() => props.navigation.navigate('Settings')}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="Settings">
+              {(props) => (
+                <SettingsScreen
+                  page={props.route.params?.page ?? 'root'}
+                  currentUser={currentUser}
+                  onBack={() => props.navigation.goBack()}
+                  onOpenSubPage={(nextPage) =>
+                    props.navigation.push('Settings', { page: nextPage })
+                  }
+                  onUpdateUserProfile={(updated) => {
+                    setUserNickname(updated.username);
+                    setCurrentUser((prev) =>
+                      prev ? { ...prev, ...updated } : updated
+                    );
+                  }}
+                  onLogout={handleLogout}
                 />
               )}
             </Stack.Screen>
@@ -638,6 +840,21 @@ export default function App() {
           onAccept={() => {
             acceptEula();
           }}
+        />
+        <BadgeCelebrationModal
+          event={badgeQueue[0] ?? null}
+          remainingCount={Math.max(0, badgeQueue.length - 1)}
+          onClose={dismissCurrentBadgeCelebration}
+        />
+        <AccountSwitcherModal
+          visible={switcherOpen}
+          accounts={savedAccounts}
+          currentUserId={currentUser?.id ?? null}
+          switchingAccountId={switchingAccountId}
+          onClose={closeAccountSwitcher}
+          onSelectAccount={handleSelectSavedAccount}
+          onRemoveAccount={handleRemoveSavedAccount}
+          onAddAccount={handleAddAccountFromSwitcher}
         />
       </IOSContainer>
     </SafeAreaProvider>

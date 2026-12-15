@@ -37,6 +37,36 @@ const YouTubePreview: React.FC<{
   const [activated, setActivated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const webViewRef = useRef<any>(null);
+  const webIframeRef = useRef<any>(null);
+
+  const webViewSource = useMemo(
+    () => ({
+      html: `<!DOCTYPE html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; background: #000000; overflow: hidden; }
+      iframe { width: 100%; height: 100%; border: 0; display: block; }
+    </style>
+  </head>
+  <body>
+    <iframe
+      id="yt-player"
+      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&enablejsapi=1&origin=https://api.aypsikoloji.tr"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+      allowfullscreen
+    ></iframe>
+  </body>
+</html>`,
+      baseUrl: 'https://api.aypsikoloji.tr',
+    }),
+    [videoId]
+  );
 
   useEffect(() => {
     setActivated(false);
@@ -45,23 +75,34 @@ const YouTubePreview: React.FC<{
   }, [videoId]);
 
   useEffect(() => {
-    if (paused) {
-      setActivated(false);
+    if (!paused) return;
+    if (Platform.OS === 'web') {
+      try {
+        webIframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }),
+          '*'
+        );
+      } catch {
+        // Ignore cross-origin postMessage errors
+      }
+      return;
     }
-  }, [paused]);
+    if (activated) {
+      webViewRef.current?.injectJavaScript(`
+        (function(){
+          var f = document.getElementById('yt-player');
+          if (f && f.contentWindow) {
+            f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }), '*');
+          }
+        })(); true;
+      `);
+    }
+  }, [paused, activated]);
 
   if (Platform.OS === 'web') {
-    if (paused) {
-      return (
-        <Image
-          source={{ uri: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` }}
-          style={[styles.video, { height }]}
-          resizeMode="cover"
-        />
-      );
-    }
     return React.createElement('iframe', {
-      src: `https://www.youtube-nocookie.com/embed/${videoId}`,
+      ref: webIframeRef,
+      src: `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&playsinline=1&rel=0`,
       style: {
         width: '100%',
         height,
@@ -90,29 +131,8 @@ const YouTubePreview: React.FC<{
       ) : activated ? (
         <>
           <WebView
-            source={{
-              html: `<!DOCTYPE html>
-<html>
-  <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <style>
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 100%; height: 100%; background: #000000; overflow: hidden; }
-      iframe { width: 100%; height: 100%; border: 0; display: block; }
-    </style>
-  </head>
-  <body>
-    <iframe
-      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&origin=https://api.aypsikoloji.tr"
-      referrerpolicy="strict-origin-when-cross-origin"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-      allowfullscreen
-    ></iframe>
-  </body>
-</html>`,
-              baseUrl: 'https://api.aypsikoloji.tr',
-            }}
+            ref={webViewRef}
+            source={webViewSource}
             containerStyle={{ width: '100%', height }}
             style={{ flex: 1, width: '100%', height, backgroundColor: '#000000', opacity: 0.99 }}
             originWhitelist={['*']}
@@ -180,6 +200,12 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const savedTimeRef = useRef<number>(0);
+  const prevPausedRef = useRef<boolean>(paused);
+
+  useEffect(() => {
+    savedTimeRef.current = 0;
+  }, [uri]);
 
   const isLocalFile = !/^https?:\/\//i.test(uri);
   const friendlyFallbackError = isLocalFile
@@ -216,6 +242,15 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       setIsPlaying(event.isPlaying);
       if (event.isPlaying) {
         setHasStarted(true);
+      } else {
+        try {
+          const t = player.currentTime;
+          if (typeof t === 'number' && Number.isFinite(t) && t > 0.5) {
+            savedTimeRef.current = t;
+          }
+        } catch {
+          // Ignore currentTime read errors
+        }
       }
     });
     const statusSub = player.addListener('statusChange', (event) => {
@@ -225,6 +260,13 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
         setIsPlaying(false);
       } else if (event.status === 'readyToPlay') {
         setErrorMsg(null);
+        try {
+          if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
+            player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
+          }
+        } catch {
+          // Ignore seek errors before player is ready
+        }
       }
     });
     return () => {
@@ -236,12 +278,29 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   useEffect(() => {
     if (paused) {
       try {
+        const t = player.currentTime;
+        if (typeof t === 'number' && Number.isFinite(t) && t > 0.5) {
+          savedTimeRef.current = t;
+        }
+      } catch {
+        // Ignore currentTime read errors
+      }
+      try {
         player.pause();
       } catch {
         // Ignore pause errors before player is ready
       }
       setIsPlaying(false);
+    } else if (prevPausedRef.current) {
+      try {
+        if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
+          player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
+        }
+      } catch {
+        // Ignore seek errors before player is ready
+      }
     }
+    prevPausedRef.current = paused;
   }, [paused, player]);
 
   useEffect(() => {
@@ -259,6 +318,9 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
     try {
       setErrorMsg(null);
       setHasStarted(true);
+      if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
+        player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
+      }
       player.play();
       setIsPlaying(true);
     } catch {

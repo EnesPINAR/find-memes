@@ -232,6 +232,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     onChangeText={setIdentifier}
                     autoCapitalize="none"
                     autoCorrect={false}
+                    autoComplete="username"
+                    textContentType="username"
+                    importantForAutofill="yes"
                   />
                 </View>
               </View>
@@ -249,6 +252,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     value={password}
                     onChangeText={setPassword}
                     secureTextEntry={!showPassword}
+                    autoComplete="current-password"
+                    textContentType="password"
+                    importantForAutofill="yes"
                   />
                   <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
                     {showPassword ? (
@@ -304,6 +310,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     onChangeText={setRegEmail}
                     keyboardType="email-address"
                     autoCapitalize="none"
+                    autoComplete="email"
+                    textContentType="emailAddress"
+                    importantForAutofill="yes"
                   />
                 </View>
               </View>
@@ -321,6 +330,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     value={regFullName}
                     onChangeText={setRegFullName}
                     autoCapitalize="words"
+                    autoComplete="name"
+                    textContentType="name"
+                    importantForAutofill="yes"
                   />
                 </View>
               </View>
@@ -338,6 +350,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     value={regUsername}
                     onChangeText={(val) => setRegUsername(val.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                     autoCapitalize="none"
+                    autoComplete="username"
+                    textContentType="username"
+                    importantForAutofill="yes"
                   />
                 </View>
               </View>
@@ -355,6 +370,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess }) => {
                     value={regPassword}
                     onChangeText={setRegPassword}
                     secureTextEntry={!showPassword}
+                    autoComplete="new-password"
+                    textContentType="newPassword"
+                    importantForAutofill="yes"
                   />
                   <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
                     {showPassword ? (
