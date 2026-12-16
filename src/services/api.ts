@@ -53,9 +53,9 @@ export function getBaseUrlCandidates(): string[] {
   const expoHost = getExpoHost();
   const isTunnel = isExpoTunnelActive();
 
-  // Canlı / VPS HTTPS URL tanımlıysa standalone APK/IPA'da ilk olarak buna bağlan
+  // Canlı / VPS HTTPS URL tanımlıysa standalone APK/IPA'da yalnızca buna bağlan (localhost'a düşme)
   if (PRODUCTION_API_URL) {
-    candidates.push(PRODUCTION_API_URL);
+    return [PRODUCTION_API_URL];
   }
 
   // Expo --tunnel modu aktifse tünel URL'ini önceliklendir:
@@ -402,7 +402,7 @@ function sendXhrFormData(url: string, formData: FormData, token: string | null):
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
-    xhr.timeout = 30000;
+    xhr.timeout = 180000;
     xhr.setRequestHeader('bypass-tunnel-reminder', 'true');
     if (token) {
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
@@ -453,6 +453,9 @@ async function uploadFormData<T>(endpoint: string, formData: FormData, isRetry =
 
   if (!result) {
     const detail = lastErrorMsg ? ` - ${lastErrorMsg}` : '';
+    if (PRODUCTION_API_URL) {
+      throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). İnternet bağlantınızı kontrol edip tekrar deneyin.`);
+    }
     throw new Error(`Sunucuya erişilemedi (${lastTriedUrl}${detail}). Aynı Wi-Fi'da olduğunuzdan ve backend'in açık olduğundan emin olun.`);
   }
 

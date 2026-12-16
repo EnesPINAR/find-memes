@@ -242,6 +242,7 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
         allowsMultipleSelection: true,
         selectionLimit: remainingSlots,
         quality: 0.9,
+        videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -307,6 +308,8 @@ export const AddMemeScreen: React.FC<AddMemeScreenProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images', 'videos'],
         quality: 0.9,
+        videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+        videoMaxDuration: MAX_VIDEO_DURATION_SECONDS,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
