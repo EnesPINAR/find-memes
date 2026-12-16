@@ -78,9 +78,9 @@ async function bootstrap() {
   // Swagger OpenAPI Documentation (disabled in production unless ENABLE_SWAGGER=true)
   if (!isProduction || enableSwagger) {
     const config = new DocumentBuilder()
-      .setTitle("Meme'ini Bul RESTful API")
+      .setTitle("NeydiO? RESTful API")
       .setDescription(
-        "Meme'ini Bul (Pinterest tarzı görsel keşif, meme arama, puanlama ve koleksiyon mobil uygulaması) için geliştirilmiş RESTful API dokümantasyonu.",
+        "NeydiO? (Pinterest tarzı görsel keşif, meme arama, puanlama ve koleksiyon mobil uygulaması) için geliştirilmiş RESTful API dokümantasyonu.",
       )
       .setVersion('1.0')
       .addBearerAuth(
@@ -106,7 +106,7 @@ async function bootstrap() {
 
     const document = SwaggerModule.createDocument(app, config);
     SwaggerModule.setup('api/docs', app, document, {
-      customSiteTitle: "Meme'ini Bul API Docs",
+      customSiteTitle: "NeydiO? API Docs",
       swaggerOptions: {
         persistAuthorization: true,
       },

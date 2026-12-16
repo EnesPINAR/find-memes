@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { PushNotificationsService } from '../../common/notifications/push-notifications.service';
 import { StorageService } from '../storage/storage.service';
 import { AdminLockService } from './admin-lock.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
@@ -29,6 +30,7 @@ export class AdminService {
     private prisma: PrismaService,
     private storageService: StorageService,
     private lockService: AdminLockService,
+    private pushNotifications: PushNotificationsService,
   ) {}
 
   acquireMemeLock(
@@ -189,6 +191,15 @@ export class AdminService {
       this.lockService.releaseLock(memeId, adminUserId);
     }
 
+    if (meme.uploaderId) {
+      const finalTitle = dto?.title ? dto.title.trim() : meme.title;
+      void this.pushNotifications.sendPushToUser(meme.uploaderId, {
+        title: 'Meme’in Onaylandı ve Yayında! 🎉',
+        body: `"${finalTitle}" başlıklı meme’in moderatör onayından geçti ve keşfette yayınlandı.`,
+        data: { type: 'meme_approved', targetType: 'meme', targetId: meme.id },
+      });
+    }
+
     return {
       message: 'Meme başarıyla onaylandı ve yayına alındı! 🚀',
     };
@@ -235,15 +246,22 @@ export class AdminService {
     });
 
     if (meme.uploaderId) {
+      const notifTitle = 'Meme Yükleme İsteğin Reddedildi';
+      const notifBody = `"${meme.title}" başlıklı meme'in reddedildi. Sebep: ${cleanReason}`;
       await this.prisma.notification.create({
         data: {
           userId: meme.uploaderId,
           type: 'meme_rejected',
-          title: 'Meme Yükleme İsteğin Reddedildi',
-          message: `"${meme.title}" başlıklı meme'in reddedildi. Sebep: ${cleanReason}`,
+          title: notifTitle,
+          message: notifBody,
           targetType: 'meme',
           targetId: meme.id,
         },
+      });
+      void this.pushNotifications.sendPushToUser(meme.uploaderId, {
+        title: notifTitle,
+        body: notifBody,
+        data: { type: 'meme_rejected', targetType: 'meme', targetId: meme.id },
       });
     }
 
@@ -330,6 +348,17 @@ export class AdminService {
       this.lockService.releaseLock(request.memeId, adminUserId);
     }
 
+    if (request.userId && request.userId !== adminUserId) {
+      void this.pushNotifications.createAndPushNotification({
+        userId: request.userId,
+        type: 'delete_request',
+        title: 'Silme Talebin Onaylandı ✅',
+        message: `"${request.meme.title}" başlıklı meme için gönderdiğin silme talebi onaylandı ve meme yayından kaldırıldı.`,
+        targetType: 'meme',
+        targetId: request.memeId,
+      });
+    }
+
     return {
       message: 'Silme talebi onaylandı, meme pasife alındı ve yayından kaldırıldı',
     };
@@ -338,6 +367,7 @@ export class AdminService {
   async rejectDeleteRequest(requestId: string, note?: string, adminUserId?: string) {
     const request = await this.prisma.memeDeleteRequest.findUnique({
       where: { id: requestId },
+      include: { meme: { select: { title: true } } },
     });
 
     if (!request) {
@@ -369,6 +399,21 @@ export class AdminService {
 
     if (adminUserId) {
       this.lockService.releaseLock(request.memeId, adminUserId);
+    }
+
+    if (request.userId && request.userId !== adminUserId) {
+      const cleanNote = note?.trim();
+      const memeTitle = request.meme?.title || 'Meme';
+      void this.pushNotifications.createAndPushNotification({
+        userId: request.userId,
+        type: 'delete_request',
+        title: 'Silme Talebin Reddedildi',
+        message: cleanNote
+          ? `"${memeTitle}" için gönderdiğin silme talebi reddedildi. Not: ${cleanNote}`
+          : `"${memeTitle}" için gönderdiğin silme talebi incelendi ve reddedildi.`,
+        targetType: 'meme',
+        targetId: request.memeId,
+      });
     }
 
     return {
@@ -458,6 +503,17 @@ export class AdminService {
 
     if (adminUserId) {
       this.lockService.releaseLock(suggestion.memeId, adminUserId);
+    }
+
+    if (suggestion.userId && suggestion.userId !== adminUserId) {
+      void this.pushNotifications.createAndPushNotification({
+        userId: suggestion.userId,
+        type: 'tag_approved',
+        title: 'Etiket Önerin Onaylandı! 🏷️',
+        message: `Önerdiğin "#${suggestion.tagName}" etiketi onaylandı ve meme'e eklendi.`,
+        targetType: 'meme',
+        targetId: suggestion.memeId,
+      });
     }
 
     return {
@@ -550,6 +606,7 @@ export class AdminService {
   ) {
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
+      include: { meme: { select: { title: true } } },
     });
 
     if (!report) {
@@ -573,6 +630,32 @@ export class AdminService {
 
     if (adminUserId) {
       this.lockService.releaseLock(report.memeId, adminUserId);
+    }
+
+    if (report.reporterId && report.reporterId !== adminUserId) {
+      const memeTitle = report.meme?.title || 'Meme';
+      if (status === ReportStatus.RESOLVED) {
+        void this.pushNotifications.createAndPushNotification({
+          userId: report.reporterId,
+          type: 'system',
+          title: 'Şikayetin İncelendi ve Çözüldü ✅',
+          message: `"${memeTitle}" için gönderdiğin şikayet ("${report.reason}") moderatör ekibi tarafından incelenip çözüldü.`,
+          targetType: 'meme',
+          targetId: report.memeId,
+        });
+      } else if (status === ReportStatus.DISMISSED) {
+        const cleanDismiss = dismissReason?.trim();
+        void this.pushNotifications.createAndPushNotification({
+          userId: report.reporterId,
+          type: 'system',
+          title: 'Şikayetin İncelendi',
+          message: cleanDismiss
+            ? `"${memeTitle}" için gönderdiğin şikayet incelendi ve geçersiz sayıldı. Sebep: ${cleanDismiss}`
+            : `"${memeTitle}" için gönderdiğin şikayet incelendi ve geçersiz sayıldı.`,
+          targetType: 'meme',
+          targetId: report.memeId,
+        });
+      }
     }
 
     return {
@@ -637,6 +720,25 @@ export class AdminService {
 
     if (adminUserId) {
       this.lockService.releaseLock(report.memeId, adminUserId);
+    }
+
+    if (report.meme?.uploaderId) {
+      void this.pushNotifications.sendPushToUser(report.meme.uploaderId, {
+        title: 'Meme’in Yayından Kaldırıldı',
+        body: `"${report.meme.title}" başlıklı meme’in topluluk raporu ("${report.reason}") incelemesi sonucunda yayından kaldırıldı.`,
+        data: { type: 'meme_rejected', targetType: 'meme', targetId: report.memeId },
+      });
+    }
+
+    if (report.reporterId && report.reporterId !== adminUserId) {
+      void this.pushNotifications.createAndPushNotification({
+        userId: report.reporterId,
+        type: 'system',
+        title: 'Raporladığın Meme Kaldırıldı ✅',
+        message: `"${report.meme.title}" için gönderdiğin şikayet ("${report.reason}") onaylandı ve meme yayından kaldırıldı. Katkın için teşekkürler!`,
+        targetType: 'meme',
+        targetId: report.memeId,
+      });
     }
 
     return {
@@ -713,6 +815,17 @@ export class AdminService {
 
     if (adminUserId) {
       this.lockService.releaseLock(report.memeId, adminUserId);
+    }
+
+    if (report.reporterId && report.reporterId !== adminUserId) {
+      void this.pushNotifications.createAndPushNotification({
+        userId: report.reporterId,
+        type: 'system',
+        title: 'Şikayetin Sonuçlandı ✅',
+        message: `"${report.meme?.title || 'Meme'}" için gönderdiğin şikayet incelendi; içerik kaldırıldı ve gerekli işlem uygulandı.`,
+        targetType: 'meme',
+        targetId: report.memeId,
+      });
     }
 
     return {
@@ -903,6 +1016,21 @@ export class AdminService {
     });
 
     this.lockService.releaseLock(memeId, adminUserId);
+
+    if (meme.uploaderId && meme.uploaderId !== adminUserId) {
+      const isOtherReason =
+        cleanReason.toLocaleLowerCase('tr-TR') === 'diğer' ||
+        cleanReason.toLowerCase() === 'diger';
+      const notificationReason =
+        isOtherReason && rawModeratorNote
+          ? `${cleanReason} — Not: ${rawModeratorNote}`
+          : cleanReason;
+      void this.pushNotifications.sendPushToUser(meme.uploaderId, {
+        title: 'Meme Yayından Kaldırıldı',
+        body: `"${meme.title}" başlıklı meme yönetici tarafından kaldırıldı. Sebep: ${notificationReason}`,
+        data: { type: 'meme_removed', targetType: 'meme', targetId: memeId },
+      });
+    }
 
     return {
       message: 'Meme yayından kaldırıldı ve yönetici geçmişine kaydedildi.',

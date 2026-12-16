@@ -12,6 +12,7 @@ function normalizeMediaKey(url?: string | null): string {
   return uploadsMatch ? uploadsMatch[1].toLowerCase() : trimmed;
 }
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { PushNotificationsService } from '../../common/notifications/push-notifications.service';
 import { CreateDetectiveRequestDto } from './dto/create-detective-request.dto';
 import { CreateDetectiveSuggestionDto } from './dto/create-detective-suggestion.dto';
 import { assertCleanContent } from '../../common/utils/content-filter';
@@ -31,7 +32,10 @@ function formatRelativeTimeTr(date: Date): string {
 
 @Injectable()
 export class DetectiveService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private pushNotifications: PushNotificationsService,
+  ) {}
 
   private getRequestInclude() {
     return {
@@ -235,12 +239,23 @@ export class DetectiveService {
       sug.user?.username || sug.user?.fullName || 'Bir kullanıcı';
 
     if (request.userId !== userId) {
+      const notifTitle = 'Dedektif İsteğine Yeni Öneri! 🕵️‍♂️';
+      const notifBody = `${suggesterName}, "${request.title}" isteğin için bir meme önerdi!`;
       await this.prisma.notification.create({
         data: {
           userId: request.userId,
           type: 'meme_approved',
-          title: 'Dedektif İsteğine Yeni Öneri! 🕵️‍♂️',
-          message: `${suggesterName}, "${request.title}" isteğin için bir meme önerdi!`,
+          title: notifTitle,
+          message: notifBody,
+          targetType: 'detective_request',
+          targetId: requestId,
+        },
+      });
+      void this.pushNotifications.sendPushToUser(request.userId, {
+        title: notifTitle,
+        body: notifBody,
+        data: {
+          type: 'meme_approved',
           targetType: 'detective_request',
           targetId: requestId,
         },
@@ -327,12 +342,23 @@ export class DetectiveService {
     });
 
     if (suggestion.userId !== userId) {
+      const notifTitle = 'Önerin Doğru Çözüm Seçildi! 🏆';
+      const notifBody = `"${request.title}" isteği için yaptığın öneri doğru meme olarak işaretlendi.`;
       await this.prisma.notification.create({
         data: {
           userId: suggestion.userId,
           type: 'rating',
-          title: 'Önerin Doğru Çözüm Seçildi! 🏆',
-          message: `"${request.title}" isteği için yaptığın öneri doğru meme olarak işaretlendi.`,
+          title: notifTitle,
+          message: notifBody,
+          targetType: 'detective_request',
+          targetId: requestId,
+        },
+      });
+      void this.pushNotifications.sendPushToUser(suggestion.userId, {
+        title: notifTitle,
+        body: notifBody,
+        data: {
+          type: 'rating',
           targetType: 'detective_request',
           targetId: requestId,
         },

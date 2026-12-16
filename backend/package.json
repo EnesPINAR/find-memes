@@ -1,8 +1,8 @@
 {
-  "name": "memeini-backend",
+  "name": "neydio-backend",
   "version": "1.0.0",
-  "description": "Production-ready RESTful Backend API for Meme'ini Bul Mobile App",
-  "author": "Meme'ini Bul Team",
+  "description": "Production Backend API for NeydiO?",
+  "author": "NeydiO? Team",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {

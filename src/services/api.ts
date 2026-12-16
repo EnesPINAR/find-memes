@@ -965,6 +965,19 @@ export const usersApi = {
       { method: 'DELETE' },
     );
   },
+
+  async registerPushToken(token: string): Promise<{ registered: boolean }> {
+    return request<{ registered: boolean }>('/api/users/me/push-token', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  async unregisterPushToken(): Promise<{ registered: boolean }> {
+    return request<{ registered: boolean }>('/api/users/me/push-token', {
+      method: 'DELETE',
+    });
+  },
 };
 
 // ==================== ADMIN API ====================

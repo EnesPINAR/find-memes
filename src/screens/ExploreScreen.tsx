@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Sharing from 'expo-sharing';
+import * as SecureStore from 'expo-secure-store';
 import { ArrowLeft, Search, X, Plus, Shuffle, Clapperboard } from 'lucide-react-native';
 import { BottomNavBar, TabType } from '../components/BottomNavBar';
 import {
@@ -203,6 +204,10 @@ const ExploreMasonryChunkRowComponent: React.FC<ExploreMasonryChunkRowProps> = (
 
 const ExploreMasonryChunkRow = React.memo(ExploreMasonryChunkRowComponent);
 
+const EXPLORE_VIEW_MODE_KEY = 'neydio_explore_view_mode_v1';
+let cachedExploreViewMode: 'reels' | 'grid' = 'reels';
+let hasLoadedViewModePref = false;
+
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onBackToHome,
   onSearchTagOrQuery,
@@ -220,7 +225,42 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const [filterQuery, setFilterQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [viewMode, setViewMode] = useState<'reels' | 'grid'>('reels');
+  const [viewMode, setViewModeState] = useState<'reels' | 'grid'>(cachedExploreViewMode);
+
+  useEffect(() => {
+    if (hasLoadedViewModePref) return;
+    hasLoadedViewModePref = true;
+    (async () => {
+      try {
+        const stored =
+          Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage
+            ? window.localStorage.getItem(EXPLORE_VIEW_MODE_KEY)
+            : await SecureStore.getItemAsync(EXPLORE_VIEW_MODE_KEY);
+        if (stored === 'reels' || stored === 'grid') {
+          cachedExploreViewMode = stored;
+          setViewModeState(stored);
+        }
+      } catch {
+        // ignore storage read errors
+      }
+    })();
+  }, []);
+
+  const setViewMode = useCallback((mode: 'reels' | 'grid') => {
+    cachedExploreViewMode = mode;
+    setViewModeState(mode);
+    (async () => {
+      try {
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(EXPLORE_VIEW_MODE_KEY, mode);
+        } else {
+          await SecureStore.setItemAsync(EXPLORE_VIEW_MODE_KEY, mode);
+        }
+      } catch {
+        // ignore storage write errors
+      }
+    })();
+  }, []);
 
   // Live memes loaded from backend API (Prisma / PostgreSQL)
   const [memes, setMemes] = useState<MemeItem[]>(cachedExploreMemes);

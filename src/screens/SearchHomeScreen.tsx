@@ -6,6 +6,7 @@ import {
   ImageBackground,
   Keyboard,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, X } from 'lucide-react-native';
@@ -34,8 +35,10 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
   const [query, setQuery] = useState('');
   const [topPopularTag, setTopPopularTag] = useState<string>('hamster');
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   // Consistent top spacing from the very top of the full-bleed background image across Web, iOS, and Android
   const topOffset = Math.max(insets.top + 82, 142);
+  const logoWidth = Math.round(Math.min(windowWidth - 40, 360) * 0.9);
 
   const handleSearchSubmit = () => {
     if (query.trim()) {
@@ -63,9 +66,9 @@ export const SearchHomeScreen: React.FC<SearchHomeScreenProps> = React.memo(({
             {/* Top Spacing to position right under the rainbow consistently on Web & Mobile */}
             <View style={{ height: topOffset }} />
 
-            {/* Original Colorful Title "Meme'ini Bul" */}
+            {/* NeydiO? Logo */}
             <View style={styles.titleContainer}>
-              <ColorfulTitle fontSize={40} />
+              <ColorfulTitle width={logoWidth} />
             </View>
 
             {/* Cartoon 3D Search Bar */}
@@ -143,6 +146,7 @@ const styles = StyleSheet.create({
     height: 126,
   },
   titleContainer: {
+    width: '100%',
     marginBottom: 20,
     alignItems: 'center',
   },

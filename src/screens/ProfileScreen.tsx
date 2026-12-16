@@ -56,10 +56,7 @@ import { ProfileSettingsModal } from '../components/profile/ProfileSettingsModal
 import { EditProfileModal } from '../components/profile/EditProfileModal';
 import { ProfileMemeDetailModal } from '../components/profile/ProfileMemeDetailModal';
 import { ProfileBadgesShowcase } from '../components/profile/ProfileBadgesShowcase';
-import {
-  syncUserBadgesAndDetectUpgrades,
-  triggerBadgeCelebrationPreview,
-} from '../services/badgeCelebrationStore';
+import { syncUserBadgesAndDetectUpgrades } from '../services/badgeCelebrationStore';
 import { BlockedUsersModal } from '../components/safety/BlockedUsersModal';
 import { SafetyContactModal } from '../components/safety/SafetyContactModal';
 import { MasonrySkeletonGrid } from '../components/cartoon/CartoonSkeleton';
@@ -1643,22 +1640,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               textStyle={styles.profileActionBtnText}
             />
           </View>
-
-          {/* TODO(REMOVE_BEFORE_BUILD): Geçici @audacious rozet popup önizleme butonu */}
-          {(currentUser?.username || '').replace(/^@+/, '').trim().toLowerCase() === 'audacious' && (
-            <View style={{ marginTop: 8 }}>
-              <CartoonButton
-                label="Rozet Popup Önizle ✨"
-                onPress={() => triggerBadgeCelebrationPreview(userBadges)}
-                bgColor={CARTOON_COLORS.cyan}
-                borderRadius={16}
-                shadowSize={3}
-                style={{ width: '100%', alignSelf: 'stretch' }}
-                faceStyle={styles.profileActionFace}
-                textStyle={styles.profileActionBtnText}
-              />
-            </View>
-          )}
         </CartoonCard>
 
         {/* ADMIN HISTORY FEED (When User is Admin) OR USER COLLECTION GRID */}

@@ -16,6 +16,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 import { SetNotificationReadDto } from './dto/set-notification-read.dto';
+import { RegisterPushTokenDto } from './dto/register-push-token.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
@@ -181,6 +182,25 @@ export class UsersController {
   @ApiOperation({ summary: 'Engellenen kullanıcıları listele' })
   async getBlockedUsers(@CurrentUser('id') userId: string) {
     return this.usersService.getBlockedUsers(userId);
+  }
+
+  @Post('me/push-token')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Cihazın Expo push bildirim tokenını kaydet' })
+  async registerPushToken(
+    @CurrentUser('id') userId: string,
+    @Body() dto: RegisterPushTokenDto,
+  ) {
+    return this.usersService.registerPushToken(userId, dto.token);
+  }
+
+  @Delete('me/push-token')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Cihazın Expo push bildirim tokenını kaldır' })
+  async unregisterPushToken(@CurrentUser('id') userId: string) {
+    return this.usersService.unregisterPushToken(userId);
   }
 
   @Post('block/:username')

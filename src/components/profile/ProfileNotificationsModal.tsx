@@ -39,7 +39,7 @@ export const DEFAULT_NOTIFICATIONS: ProfileNotificationItem[] = [
   {
     id: 'notif-welcome',
     type: 'system',
-    title: "Meme'ini Bul'a Hoş Geldin! 👋",
+    title: "NeydiO?'ya Hoş Geldin! 👋",
     message: 'En komik memeleri keşfet, oyla ve kendi koleksiyonunu oluştur.',
     time: 'Yeni',
     isRead: false,

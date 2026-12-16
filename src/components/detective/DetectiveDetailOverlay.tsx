@@ -141,7 +141,7 @@ export const DetectiveDetailOverlay: React.FC<DetectiveDetailOverlayProps> = ({
           <Pressable
             onPress={() => {
               Share.share({
-                message: `Meme'ini Bul'da bu kayıp meme aranıyor: "${request.title}" - Biliyorsan sen de öneride bulun!`,
+                message: `NeydiO?'da bu kayıp meme aranıyor: "${request.title}" - Biliyorsan sen de öneride bulun!`,
               });
             }}
             style={styles.modalShareBtn}

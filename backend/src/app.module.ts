@@ -5,6 +5,7 @@ import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core';
 
 import configuration from './config/configuration';
 import { PrismaModule } from './common/prisma/prisma.module';
+import { PushNotificationsModule } from './common/notifications/push-notifications.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -33,6 +34,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
       },
     ]),
     PrismaModule,
+    PushNotificationsModule,
     StorageModule,
     AuthModule,
     UsersModule,

@@ -6,6 +6,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { PushNotificationsService } from '../../common/notifications/push-notifications.service';
 import { StorageService } from '../storage/storage.service';
 import { CreateMemeDto } from './dto/create-meme.dto';
 import { ExploreQueryDto } from './dto/explore-query.dto';
@@ -47,6 +48,7 @@ export class MemesService {
   constructor(
     private prisma: PrismaService,
     private storageService: StorageService,
+    private pushNotifications: PushNotificationsService,
   ) {}
 
   async create(
@@ -252,6 +254,20 @@ export class MemesService {
 
         return newMeme;
       });
+
+      if (meme.status === MemeStatus.PENDING) {
+        const uploaderLabel = meme.uploader?.username
+          ? `@${meme.uploader.username}`
+          : 'Bir kullanıcı';
+        void this.pushNotifications.notifyAdminsByPermission('manageUploads', {
+          type: 'system',
+          title: 'Yeni Meme Onay Bekliyor 🛡️',
+          message: `${uploaderLabel}, "${meme.title}" başlıklı yeni bir meme yükledi.`,
+          targetType: 'admin_queue',
+          targetId: meme.id,
+          excludeUserId: userId,
+        });
+      }
 
       return this.formatMeme(meme);
     } catch (err: any) {
@@ -637,6 +653,15 @@ export class MemesService {
       },
     });
 
+    void this.pushNotifications.notifyAdminsByPermission('manageTags', {
+      type: 'system',
+      title: 'Yeni Etiket Önerisi 🏷️',
+      message: `"${meme.title}" meme'i için "#${cleanTagName}" etiketi önerildi.`,
+      targetType: 'admin_queue',
+      targetId: suggestion.id,
+      excludeUserId: userId,
+    });
+
     return {
       message: 'Etiket öneriniz yönetici onayına gönderildi',
       suggestion,
@@ -725,6 +750,15 @@ export class MemesService {
       });
 
       return deleteRequest;
+    });
+
+    void this.pushNotifications.notifyAdminsByPermission('manageDeletes', {
+      type: 'delete_request',
+      title: 'Yeni Silme Talebi 🗑️',
+      message: `"${meme.title}" meme'i için silme talebi oluşturuldu (${dto.reason.trim()}).`,
+      targetType: 'admin_queue',
+      targetId: result.id,
+      excludeUserId: userId,
     });
 
     return {

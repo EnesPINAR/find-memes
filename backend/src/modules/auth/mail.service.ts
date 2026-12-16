@@ -20,7 +20,7 @@ export class MailService {
     const pass = (this.configService.get<string>('SMTP_PASS') || '').trim();
     const from =
       (this.configService.get<string>('SMTP_FROM') || '').trim() ||
-      (user ? `"Meme'ini Bul" <${user}>` : `"Meme'ini Bul" <noreply@memeini.local>`);
+      (user ? `"NeydiO?" <${user}>` : `"NeydiO?" <noreply@neydio.local>`);
 
     if (!user || !pass) {
       this.logger.warn(
@@ -37,10 +37,10 @@ export class MailService {
     });
 
     const greeting = fullName ? `Merhaba ${fullName},` : 'Merhaba,';
-    const text = `${greeting}\n\nMeme'ini Bul şifre sıfırlama kodunuz: ${code}\n\nBu kod 15 dakika geçerlidir ve tek kullanımlıktır. Bu talebi siz yapmadıysanız bu e-postayı görmezden gelebilirsiniz.`;
+    const text = `${greeting}\n\nNeydiO? şifre sıfırlama kodunuz: ${code}\n\nBu kod 15 dakika geçerlidir ve tek kullanımlıktır. Bu talebi siz yapmadıysanız bu e-postayı görmezden gelebilirsiniz.`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 20px; border: 3px solid #000000; border-radius: 18px; background: #FFFDF7;">
-        <h2 style="margin: 0 0 12px; color: #000000;">Meme'ini Bul 🔐</h2>
+        <h2 style="margin: 0 0 12px; color: #000000;">NeydiO? 🔐</h2>
         <p style="color: #334155; font-size: 14px; line-height: 1.5;">${greeting}</p>
         <p style="color: #334155; font-size: 14px; line-height: 1.5;">
           Hesabınızın şifresini sıfırlamak için aşağıdaki <strong>6 haneli doğrulama kodunu</strong> uygulamaya girin:
@@ -57,7 +57,7 @@ export class MailService {
     await transporter.sendMail({
       from,
       to,
-      subject: "Meme'ini Bul — Şifre Sıfırlama Kodu",
+      subject: "NeydiO? — Şifre Sıfırlama Kodu",
       text,
       html,
     });

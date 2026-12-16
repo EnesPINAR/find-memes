@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -43,6 +44,7 @@ import {
   isAdminOrCeo,
   usersApi,
 } from '../services/api';
+import { syncPushTokenWithBackend } from '../services/pushNotifications';
 
 export type SettingsSubPage =
   | 'root'
@@ -183,9 +185,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     if (currentUser) {
       usersApi
         .updateProfile({ notificationsEnabled: nextVal })
-        .then((updated) => {
+        .then(async (updated) => {
           if (updated) {
             onUpdateUserProfile(updated);
+          }
+          const pushStatus = await syncPushTokenWithBackend(nextVal, true);
+          if (nextVal && pushStatus === 'denied') {
+            Alert.alert(
+              'Bildirim İzni Gerekli',
+              'Anlık bildirim alabilmek için lütfen cihaz ayarlarından NeydiO? uygulaması için bildirim iznini açın.'
+            );
           }
         })
         .catch(() => {

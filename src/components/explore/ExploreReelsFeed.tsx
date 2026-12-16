@@ -50,6 +50,14 @@ const STAR_SVG_PATH =
 
 const STAR_FILL_RATIOS = [0, 0.28, 0.43, 0.57, 0.72, 1];
 
+const REELS_TAG_PALETTE = [
+  CARTOON_COLORS.pastelYellow,
+  CARTOON_COLORS.pastelBlue,
+  CARTOON_COLORS.pastelPink,
+  CARTOON_COLORS.pastelGreen,
+  CARTOON_COLORS.pastelPurple,
+];
+
 const ProportionalStarIcon: React.FC<{
   size: number;
   rating: number;
@@ -181,8 +189,47 @@ const ExploreReelsSlideComponent: React.FC<ReelsSlideProps> = ({
   onAdminDelete,
 }) => {
   const [ratingPickerOpen, setRatingPickerOpen] = useState(false);
+  const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [tagsRendered, setTagsRendered] = useState(false);
   const ratingCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const starBarAnim = useRef(new Animated.Value(0)).current;
+  const tagsAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      setTagsExpanded(false);
+      setTagsRendered(false);
+      tagsAnim.stopAnimation();
+      tagsAnim.setValue(0);
+    }
+  }, [isActive, meme.id, tagsAnim]);
+
+  const handleToggleTags = useCallback(() => {
+    if (!tagsExpanded) {
+      setTagsExpanded(true);
+      setTagsRendered(true);
+      tagsAnim.stopAnimation();
+      Animated.spring(tagsAnim, {
+        toValue: 1,
+        friction: 7.5,
+        tension: 95,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      setTagsExpanded(false);
+      tagsAnim.stopAnimation();
+      Animated.timing(tagsAnim, {
+        toValue: 0,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) {
+          setTagsRendered(false);
+        }
+      });
+    }
+  }, [tagsExpanded, tagsAnim]);
 
   useEffect(() => {
     return () => {
@@ -379,27 +426,76 @@ const ExploreReelsSlideComponent: React.FC<ReelsSlideProps> = ({
           </Text>
         </Pressable>
 
-        <Text style={styles.memeTitleText} numberOfLines={2}>
-          {meme.title || 'Meme'}
-        </Text>
-
-        {meme.tags && meme.tags.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.tagsRow}
-          >
-            {meme.tags.slice(0, 6).map((t) => (
+        {(() => {
+          const hasTags = Boolean(meme.tags && meme.tags.length > 0);
+          const baseTitle = meme.title || 'Meme';
+          const displayTitle = hasTags && !tagsExpanded ? `${baseTitle}...` : baseTitle;
+          return (
+            <>
               <Pressable
-                key={`${meme.id}-${t}`}
-                onPress={() => onToggleTag(t)}
-                style={styles.tagChip}
+                disabled={!hasTags}
+                onPress={handleToggleTags}
+                hitSlop={6}
               >
-                <Text style={styles.tagChipText}>#{t}</Text>
+                <Text
+                  style={styles.memeTitleText}
+                  numberOfLines={tagsExpanded ? undefined : 2}
+                >
+                  {displayTitle}
+                </Text>
               </Pressable>
-            ))}
-          </ScrollView>
-        )}
+
+              {hasTags && tagsRendered && (
+                <Animated.View
+                  style={{
+                    overflow: 'hidden',
+                    maxHeight: tagsAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, 40],
+                    }),
+                    opacity: tagsAnim,
+                    transform: [
+                      {
+                        translateY: tagsAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [6, 0],
+                        }),
+                      },
+                    ],
+                  }}
+                >
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.tagsRow}
+                  >
+                    {meme.tags!.slice(0, 6).map((t, idx) => (
+                      <Pressable
+                        key={`${meme.id}-${t}`}
+                        onPress={() => onToggleTag(t)}
+                        style={styles.tagChipWrap}
+                      >
+                        <View style={styles.tagChipShadow} pointerEvents="none" />
+                        <View
+                          style={[
+                            styles.tagChip,
+                            {
+                              backgroundColor:
+                                REELS_TAG_PALETTE[idx % REELS_TAG_PALETTE.length],
+                            },
+                          ]}
+                        >
+                          <CartoonCornerGloss size="xs" top={1.5} left={2.5} />
+                          <Text style={styles.tagChipText}>#{t}</Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </Animated.View>
+              )}
+            </>
+          );
+        })()}
       </View>
     </View>
   );
@@ -969,20 +1065,38 @@ const styles = StyleSheet.create({
   tagsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    paddingBottom: 3,
+    paddingRight: 3,
+  },
+  tagChipWrap: {
+    position: 'relative',
+  },
+  tagChipShadow: {
+    position: 'absolute',
+    top: 2,
+    left: 2,
+    width: '100%',
+    height: '100%',
+    borderRadius: 12,
+    backgroundColor: '#000000',
+    zIndex: 1,
   },
   tagChip: {
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
+    position: 'relative',
+    zIndex: 2,
+    backgroundColor: CARTOON_COLORS.pastelYellow,
+    borderWidth: 2,
+    borderColor: '#000000',
     borderRadius: 12,
     paddingHorizontal: 9,
     paddingVertical: 3,
+    overflow: 'hidden',
   },
   tagChipText: {
-    ...CARTOON_FONTS.bold,
+    ...CARTOON_FONTS.extraBold,
     fontSize: 11,
-    color: '#FFFFFF',
+    color: '#000000',
   },
   centerStateBox: {
     flex: 1,

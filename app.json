@@ -14,7 +14,8 @@
       }
     },
     "android": {
-      "package": "com.enespinar.memeiniac",
+      "package": "com.enespinar.neydio",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0B001C",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -55,6 +56,13 @@
       "expo-video",
       "expo-image",
       "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#FFE600"
+        }
+      ],
       [
         "react-native-google-mobile-ads",
         {

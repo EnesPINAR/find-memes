@@ -64,6 +64,10 @@ import {
   subscribeAccountSwitcher,
 } from './src/services/accountSwitcherStore';
 import {
+  subscribeNotificationTap,
+  syncPushTokenWithBackend,
+} from './src/services/pushNotifications';
+import {
   BadgeLevelUpEvent,
   checkAndSyncUserBadges,
   clearBadgeCelebrations,
@@ -240,8 +244,30 @@ export default function App() {
     if (currentUser?.id) {
       syncBlockedUsersFromBackend();
       void checkAndSyncUserBadges(currentUser.id, currentUser.username, true);
+      if (currentUser.notificationsEnabled !== false) {
+        void syncPushTokenWithBackend(true, true);
+      }
     }
-  }, [currentUser?.id, currentUser?.role, currentUser?.username]);
+  }, [
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.username,
+    currentUser?.notificationsEnabled,
+  ]);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    return subscribeNotificationTap((data) => {
+      if (!navigationRef.isReady()) return;
+      if (data?.targetType === 'admin_queue' && isAdminOrCeo(currentUser?.role)) {
+        navigationRef.navigate('AdminManagement');
+      } else if (data?.targetType === 'detective_request') {
+        navigationRef.navigate('MemeDetective');
+      } else {
+        navigationRef.navigate('Profile');
+      }
+    });
+  }, [currentUser?.id, currentUser?.role]);
 
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -337,6 +363,7 @@ export default function App() {
   const handleLogout = async () => {
     const loggedOutId = currentUser?.id;
     try {
+      await usersApi.unregisterPushToken().catch(() => {});
       await authApi.logout();
     } finally {
       if (loggedOutId) {

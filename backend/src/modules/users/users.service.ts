@@ -874,4 +874,34 @@ export class UsersService {
 
     return { blocked: false, username: target?.username || cleanUsername };
   }
+
+  async registerPushToken(userId: string, rawToken: string) {
+    const cleanToken = (rawToken || '').trim();
+    if (!/^Expo(nent)?PushToken\[.+\]$/.test(cleanToken)) {
+      throw new BadRequestException('Geçersiz Expo push token formatı');
+    }
+
+    await this.prisma.user.updateMany({
+      where: {
+        expoPushToken: cleanToken,
+        id: { not: userId },
+      },
+      data: { expoPushToken: null },
+    });
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { expoPushToken: cleanToken },
+    });
+
+    return { registered: true };
+  }
+
+  async unregisterPushToken(userId: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { expoPushToken: null },
+    });
+    return { registered: false };
+  }
 }
