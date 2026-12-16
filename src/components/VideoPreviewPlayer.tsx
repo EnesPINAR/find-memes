@@ -56,14 +56,14 @@ const YouTubePreview: React.FC<{
   <body>
     <iframe
       id="yt-player"
-      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&enablejsapi=1&origin=https://api.aypsikoloji.tr"
+      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&enablejsapi=1&origin=https://api.neydio.com.tr"
       referrerpolicy="strict-origin-when-cross-origin"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
       allowfullscreen
     ></iframe>
   </body>
 </html>`,
-      baseUrl: 'https://api.aypsikoloji.tr',
+      baseUrl: 'https://api.neydio.com.tr',
     }),
     [videoId]
   );
