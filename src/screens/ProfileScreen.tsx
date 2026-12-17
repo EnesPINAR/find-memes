@@ -1433,7 +1433,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           />
         }
       >
-        {/* Top Bar: Back Button + Centered "Meme'ini Bul" + Bell & Settings on Right */}
+        {/* Top Bar: Back Button + Centered Logo + Settings on Right */}
         <View style={styles.topHeaderRow}>
           <Pressable onPress={onBackToHome} style={styles.backBtn}>
             <CartoonCornerGloss size="sm" top={2.5} left={3} />
@@ -1444,27 +1444,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <ColorfulTitle fontSize={30} />
           </Pressable>
 
-          <View style={styles.headerRightActions}>
-            <Pressable
-              onPress={handleOpenNotifications}
-              style={styles.notificationBellBtn}
-            >
-              <CartoonCornerGloss size="sm" top={2.5} left={3} />
-              <Bell size={20} color="#000000" strokeWidth={2.8} />
-              {unreadNotificationsCount > 0 && (
-                <View style={styles.bellBadge}>
-                  <Text style={styles.bellBadgeText}>
-                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
-                  </Text>
-                </View>
-              )}
-            </Pressable>
-
-            <Pressable onPress={handleOpenSettings} style={styles.settingsGearBtn}>
-              <CartoonCornerGloss size="sm" top={2.5} left={3} />
-              <Settings size={21} color="#000000" strokeWidth={2.8} />
-            </Pressable>
-          </View>
+          <Pressable onPress={handleOpenSettings} style={styles.settingsGearBtn}>
+            <CartoonCornerGloss size="sm" top={2.5} left={3} />
+            <Settings size={21} color="#000000" strokeWidth={2.8} />
+          </Pressable>
         </View>
 
         {/* Cartoon User Profile Identity Card */}
@@ -1475,7 +1458,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           style={styles.profileCardWrapper}
           contentStyle={styles.profileCardInner}
         >
-          {/* Top Row: Avatar + Identity */}
+          {/* Top Row: Avatar + Identity + Notification Bell */}
           <View style={styles.profileIdentityRow}>
             <Pressable
               onPress={handleOpenEditProfile}
@@ -1526,6 +1509,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 {bioText}
               </Text>
             </View>
+
+            <Pressable
+              onPress={handleOpenNotifications}
+              style={styles.cardNotificationBellBtn}
+            >
+              <CartoonCornerGloss size="sm" top={2.5} left={3} />
+              <Bell size={19} color="#000000" strokeWidth={2.8} />
+              {unreadNotificationsCount > 0 && (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>
+                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
           </View>
 
           {(!isAdmin || userBadges.some((b) => b.unlockedTier > 0)) && (
@@ -2430,15 +2428,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     transform: [{ translateY: Platform.OS === 'ios' ? 4 : 0 }],
   },
-  headerRightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  notificationBellBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  cardNotificationBellBtn: {
+    alignSelf: 'flex-start',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: CARTOON_COLORS.yellow,
     borderWidth: 2.5,
     borderColor: '#000000',

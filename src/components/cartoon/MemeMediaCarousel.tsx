@@ -41,6 +41,7 @@ interface MemeMediaCarouselProps {
   width: number;
   height: number;
   paused?: boolean;
+  autoPlay?: boolean;
   contentFit?: 'cover' | 'contain';
   initialIndex?: number;
   onIndexChange?: (index: number) => void;
@@ -54,6 +55,7 @@ export const MemeMediaCarousel: React.FC<MemeMediaCarouselProps> = ({
   width,
   height,
   paused = false,
+  autoPlay = false,
   contentFit = 'cover',
   initialIndex = 0,
   onIndexChange,
@@ -122,6 +124,7 @@ export const MemeMediaCarousel: React.FC<MemeMediaCarouselProps> = ({
                   uri={slide.url}
                   height={height}
                   paused={Boolean(paused) || !isSlideActive}
+                  autoPlay={autoPlay}
                 />
               </View>
             );

@@ -827,7 +827,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   header: {
-    backgroundColor: CARTOON_COLORS.yellow,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 3,
     borderBottomColor: '#000000',
     paddingHorizontal: 12,

@@ -141,6 +141,8 @@ export interface ExploreReelsFeedProps {
   onOpenUserProfile?: (username: string) => void;
   onAdminEdit: (meme: MemeItem) => void;
   onAdminDelete: (meme: MemeItem) => void;
+  initialIndex?: number;
+  onActiveIndexChange?: (index: number) => void;
 }
 
 interface ReelsSlideProps {
@@ -164,6 +166,8 @@ interface ReelsSlideProps {
   onOpenUserProfile?: (username: string) => void;
   onAdminEdit: (meme: MemeItem) => void;
   onAdminDelete: (meme: MemeItem) => void;
+  initialIndex?: number;
+  onActiveIndexChange?: (index: number) => void;
 }
 
 const ExploreReelsSlideComponent: React.FC<ReelsSlideProps> = ({
@@ -276,6 +280,7 @@ const ExploreReelsSlideComponent: React.FC<ReelsSlideProps> = ({
   const mediaWidth = Math.min(slideWidth - 16, 430);
   const uploader = meme.uploaderNickname || 'anonim';
   const iconSize = isNarrow ? 24 : 26;
+  const formattedAvgRating = Number(avgRating || 0).toFixed(1).replace('.', ',');
 
   return (
     <View
@@ -296,6 +301,7 @@ const ExploreReelsSlideComponent: React.FC<ReelsSlideProps> = ({
           width={mediaWidth}
           height={mediaHeight}
           paused={!isActive || isOverlayModalOpen}
+          autoPlay
           contentFit="contain"
           showCounterBadge
         />
@@ -351,9 +357,10 @@ const ExploreReelsSlideComponent: React.FC<ReelsSlideProps> = ({
             }
           }}
           hitSlop={6}
-          style={styles.railIconBtn}
+          style={[styles.railIconBtn, styles.railRatingBtn]}
         >
           <ProportionalStarIcon size={iconSize} rating={userRating} />
+          <Text style={styles.railRatingText}>{formattedAvgRating}</Text>
         </Pressable>
 
         <Pressable
@@ -536,23 +543,32 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
   onOpenUserProfile,
   onAdminEdit,
   onAdminDelete,
+  initialIndex = 0,
+  onActiveIndexChange,
 }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [containerSize, setContainerSize] = useState({
     width: windowWidth,
     height: windowHeight,
   });
-  const [activeIndex, setActiveIndex] = useState(0);
+  const safeInitialIndex = Math.max(
+    0,
+    Math.min(initialIndex, Math.max(0, memes.length - 1))
+  );
+  const [activeIndex, setActiveIndex] = useState(safeInitialIndex);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [safetyTarget, setSafetyTarget] = useState<MemeItem | null>(null);
 
   const flatListRef = useRef<FlatList<MemeItem>>(null);
+  const onActiveIndexChangeRef = useRef(onActiveIndexChange);
+  onActiveIndexChangeRef.current = onActiveIndexChange;
   const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 60 });
   const onViewableItemsChangedRef = useRef(
     ({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
       const first = viewableItems[0];
       if (first && typeof first.index === 'number') {
         setActiveIndex(first.index);
+        onActiveIndexChangeRef.current?.(first.index);
       }
     }
   );
@@ -692,7 +708,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
                 ? filterQuery.trim()
                 : selectedTags.length > 0
                   ? `${selectedTags.length} etiket seçili`
-                  : 'Reels • Ara veya Filtrele'}
+                  : 'Ara veya Filtrele'}
             </Text>
             {activeFilterCount > 0 && (
               <View style={styles.filterCountBadge}>
@@ -773,7 +789,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
       {isLoading && memes.length === 0 ? (
         <View style={styles.centerStateBox}>
           <ActivityIndicator size="large" color={CARTOON_COLORS.yellow} />
-          <Text style={styles.centerStateText}>Reels akışı hazırlanıyor...</Text>
+          <Text style={styles.centerStateText}>Akış hazırlanıyor...</Text>
         </View>
       ) : loadError && memes.length === 0 ? (
         <View style={styles.centerStateBox}>
@@ -834,6 +850,15 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
           decelerationRate="fast"
           showsVerticalScrollIndicator={false}
           getItemLayout={getItemLayout}
+          initialScrollIndex={safeInitialIndex > 0 ? safeInitialIndex : undefined}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              flatListRef.current?.scrollToIndex({
+                index: Math.min(info.index, Math.max(0, memes.length - 1)),
+                animated: false,
+              });
+            }, 50);
+          }}
           initialNumToRender={2}
           maxToRenderPerBatch={2}
           windowSize={3}
@@ -1014,6 +1039,20 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.65,
     shadowRadius: 3,
     elevation: 3,
+  },
+  railRatingBtn: {
+    height: undefined,
+    minHeight: 44,
+    gap: 2,
+  },
+  railRatingText: {
+    ...CARTOON_FONTS.extraBold,
+    fontSize: 12,
+    lineHeight: 14,
+    color: '#FFFFFF',
+    textShadowColor: '#000000',
+    textShadowOffset: { width: 0, height: 1.5 },
+    textShadowRadius: 3,
   },
   starBarFloat: {
     position: 'absolute',

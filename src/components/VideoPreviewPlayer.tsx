@@ -18,6 +18,7 @@ interface VideoPreviewPlayerProps {
   uri: string;
   height?: number;
   paused?: boolean;
+  autoPlay?: boolean;
 }
 
 export function extractYouTubeVideoId(url: string): string | null {
@@ -33,12 +34,14 @@ const YouTubePreview: React.FC<{
   videoId: string;
   height: number;
   paused?: boolean;
-}> = ({ videoId, height, paused = false }) => {
+  autoPlay?: boolean;
+}> = ({ videoId, height, paused = false, autoPlay = false }) => {
   const [activated, setActivated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const webViewRef = useRef<any>(null);
   const webIframeRef = useRef<any>(null);
+  const prevPausedRef = useRef<boolean>(paused);
 
   const webViewSource = useMemo(
     () => ({
@@ -56,7 +59,7 @@ const YouTubePreview: React.FC<{
   <body>
     <iframe
       id="yt-player"
-      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&enablejsapi=1&origin=https://api.neydio.com.tr"
+      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&controls=1&fs=1&cc_load_policy=0&iv_load_policy=3&modestbranding=1&enablejsapi=1&origin=https://api.neydio.com.tr"
       referrerpolicy="strict-origin-when-cross-origin"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
       allowfullscreen
@@ -99,10 +102,40 @@ const YouTubePreview: React.FC<{
     }
   }, [paused, activated]);
 
+  useEffect(() => {
+    if (autoPlay && !paused) {
+      if (Platform.OS === 'web') {
+        if (prevPausedRef.current) {
+          try {
+            webIframeRef.current?.contentWindow?.postMessage(
+              JSON.stringify({ event: 'command', func: 'playVideo', args: '' }),
+              '*'
+            );
+          } catch {
+            // Ignore cross-origin postMessage errors
+          }
+        }
+      } else if (!activated) {
+        setIsLoading(true);
+        setActivated(true);
+      } else if (prevPausedRef.current) {
+        webViewRef.current?.injectJavaScript(`
+          (function(){
+            var f = document.getElementById('yt-player');
+            if (f && f.contentWindow) {
+              f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: '' }), '*');
+            }
+          })(); true;
+        `);
+      }
+    }
+    prevPausedRef.current = paused;
+  }, [autoPlay, paused, activated]);
+
   if (Platform.OS === 'web') {
     return React.createElement('iframe', {
       ref: webIframeRef,
-      src: `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&playsinline=1&rel=0`,
+      src: `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&playsinline=1&rel=0&controls=1&fs=1&cc_load_policy=0&iv_load_policy=3&modestbranding=1${autoPlay ? '&autoplay=1' : ''}`,
       style: {
         width: '100%',
         height,
@@ -193,6 +226,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   uri,
   height = 220,
   paused = false,
+  autoPlay = false,
 }) => {
   const [hasStarted, setHasStarted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -200,11 +234,16 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const autoPlayRef = useRef(autoPlay);
+  autoPlayRef.current = autoPlay;
+  const hasStartedRef = useRef(false);
   const savedTimeRef = useRef<number>(0);
   const prevPausedRef = useRef<boolean>(paused);
 
   useEffect(() => {
     savedTimeRef.current = 0;
+    hasStartedRef.current = false;
+    setHasStarted(false);
   }, [uri]);
 
   const isLocalFile = !/^https?:\/\//i.test(uri);
@@ -241,6 +280,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       }
       setIsPlaying(event.isPlaying);
       if (event.isPlaying) {
+        hasStartedRef.current = true;
         setHasStarted(true);
       } else {
         try {
@@ -264,8 +304,14 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
           if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
             player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
           }
+          if (autoPlayRef.current && !pausedRef.current && !hasStartedRef.current) {
+            player.play();
+            hasStartedRef.current = true;
+            setHasStarted(true);
+            setIsPlaying(true);
+          }
         } catch {
-          // Ignore seek errors before player is ready
+          // Ignore seek/play errors before player is ready
         }
       }
     });
@@ -291,17 +337,29 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
         // Ignore pause errors before player is ready
       }
       setIsPlaying(false);
-    } else if (prevPausedRef.current) {
-      try {
-        if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
-          player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
+    } else {
+      if (prevPausedRef.current) {
+        try {
+          if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
+            player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
+          }
+        } catch {
+          // Ignore seek errors before player is ready
         }
-      } catch {
-        // Ignore seek errors before player is ready
+      }
+      if (autoPlay) {
+        try {
+          player.play();
+          hasStartedRef.current = true;
+          setHasStarted(true);
+          setIsPlaying(true);
+        } catch {
+          // Ignore play errors before player is ready
+        }
       }
     }
     prevPausedRef.current = paused;
-  }, [paused, player]);
+  }, [paused, autoPlay, player]);
 
   useEffect(() => {
     return () => {
@@ -317,6 +375,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
     if (pausedRef.current) return;
     try {
       setErrorMsg(null);
+      hasStartedRef.current = true;
       setHasStarted(true);
       if (savedTimeRef.current > 0.5 && (player.currentTime ?? 0) < 0.5) {
         player.seekBy(savedTimeRef.current - (player.currentTime ?? 0));
@@ -330,6 +389,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
 
   const handleRetryPress = () => {
     setErrorMsg(null);
+    hasStartedRef.current = true;
     setHasStarted(true);
     setIsBuffering(true);
     try {
@@ -349,6 +409,7 @@ const NativeVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
         player={player}
         surfaceType={Platform.OS === 'android' ? 'surfaceView' : 'textureView'}
         nativeControls
+        controllerAutoShow={false}
         contentFit="contain"
       />
       {errorMsg ? (
@@ -386,18 +447,36 @@ const WebVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
   uri,
   height = 220,
   paused = false,
+  autoPlay = false,
 }) => {
   const videoRef = useRef<any>(null);
+  const [controlsVisible, setControlsVisible] = useState(false);
 
   useEffect(() => {
-    if (paused && videoRef.current && typeof videoRef.current.pause === 'function') {
+    setControlsVisible(false);
+  }, [uri]);
+
+  useEffect(() => {
+    if (paused) {
+      setControlsVisible(false);
+      if (videoRef.current && typeof videoRef.current.pause === 'function') {
+        try {
+          videoRef.current.pause();
+        } catch {
+          // Ignore web video pause errors
+        }
+      }
+    } else if (!paused && autoPlay && videoRef.current && typeof videoRef.current.play === 'function') {
       try {
-        videoRef.current.pause();
+        const playResult = videoRef.current.play();
+        if (playResult && typeof playResult.catch === 'function') {
+          playResult.catch(() => {});
+        }
       } catch {
-        // Ignore web video pause errors
+        // Ignore web video play errors
       }
     }
-  }, [paused]);
+  }, [paused, autoPlay]);
 
   useEffect(() => {
     const videoEl = videoRef.current;
@@ -421,9 +500,15 @@ const WebVideoPreview: React.FC<VideoPreviewPlayerProps> = ({
       objectFit: 'cover',
       backgroundColor: '#000',
     },
-    controls: true,
+    autoPlay: autoPlay && !paused,
+    controls: controlsVisible,
     loop: true,
     playsInline: true,
+    onClick: () => {
+      if (!controlsVisible) {
+        setControlsVisible(true);
+      }
+    },
   });
 };
 
@@ -431,6 +516,7 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
   uri,
   height = 220,
   paused = false,
+  autoPlay = false,
 }) => {
   const youtubeId = extractYouTubeVideoId(uri);
   if (youtubeId) {
@@ -440,15 +526,16 @@ export const VideoPreviewPlayer: React.FC<VideoPreviewPlayerProps> = ({
         videoId={youtubeId}
         height={height}
         paused={paused}
+        autoPlay={autoPlay}
       />
     );
   }
 
   if (Platform.OS === 'web') {
-    return <WebVideoPreview key={uri} uri={uri} height={height} paused={paused} />;
+    return <WebVideoPreview key={uri} uri={uri} height={height} paused={paused} autoPlay={autoPlay} />;
   }
 
-  return <NativeVideoPreview key={uri} uri={uri} height={height} paused={paused} />;
+  return <NativeVideoPreview key={uri} uri={uri} height={height} paused={paused} autoPlay={autoPlay} />;
 };
 
 const styles = StyleSheet.create({

@@ -11,9 +11,13 @@ import {
   Share,
   Alert,
   RefreshControl,
+  Animated,
+  Easing,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
 import { ArrowLeft, Search, X, Plus, Shuffle, Clapperboard } from 'lucide-react-native';
@@ -207,6 +211,7 @@ const ExploreMasonryChunkRow = React.memo(ExploreMasonryChunkRowComponent);
 const EXPLORE_VIEW_MODE_KEY = 'neydio_explore_view_mode_v1';
 let cachedExploreViewMode: 'reels' | 'grid' = 'reels';
 let hasLoadedViewModePref = false;
+let cachedReelsIndex = 0;
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onBackToHome,
@@ -219,6 +224,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onOpenUserProfile,
 }) => {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const topInset =
     Platform.OS === 'web' && windowWidth > 500 ? 48 : Math.max(insets.top, 20);
@@ -226,6 +232,72 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [filterQuery, setFilterQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [viewMode, setViewModeState] = useState<'reels' | 'grid'>(cachedExploreViewMode);
+  const [reelsIndex, setReelsIndexState] = useState<number>(cachedReelsIndex);
+  const hasMountedFilterResetRef = useRef(false);
+  const [gridHeaderHeight, setGridHeaderHeight] = useState(108);
+  const gridHeaderTranslateY = useRef(new Animated.Value(0)).current;
+  const gridHeaderVisibleRef = useRef(true);
+  const lastGridScrollYRef = useRef(0);
+
+  const animateGridHeader = useCallback(
+    (show: boolean) => {
+      if (gridHeaderVisibleRef.current === show) return;
+      gridHeaderVisibleRef.current = show;
+      Animated.timing(gridHeaderTranslateY, {
+        toValue: show ? 0 : -gridHeaderHeight,
+        duration: 190,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    },
+    [gridHeaderHeight, gridHeaderTranslateY]
+  );
+
+  useEffect(() => {
+    if (viewMode === 'grid') {
+      gridHeaderVisibleRef.current = true;
+      lastGridScrollYRef.current = 0;
+      gridHeaderTranslateY.setValue(0);
+    }
+  }, [viewMode, gridHeaderTranslateY]);
+
+  const handleGridScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      const layoutH = e.nativeEvent.layoutMeasurement.height;
+      const contentH = e.nativeEvent.contentSize.height;
+      const dy = y - lastGridScrollYRef.current;
+      lastGridScrollYRef.current = y;
+
+      if (y <= 16) {
+        animateGridHeader(true);
+        return;
+      }
+      if (contentH > layoutH && y + layoutH >= contentH - 8) {
+        return;
+      }
+      if (dy > 6 && y > gridHeaderHeight * 0.6) {
+        animateGridHeader(false);
+      } else if (dy < -4) {
+        animateGridHeader(true);
+      }
+    },
+    [gridHeaderHeight, animateGridHeader]
+  );
+
+  const handleReelsIndexChange = useCallback((idx: number) => {
+    cachedReelsIndex = idx;
+    setReelsIndexState(idx);
+  }, []);
+
+  useEffect(() => {
+    if (!hasMountedFilterResetRef.current) {
+      hasMountedFilterResetRef.current = true;
+      return;
+    }
+    cachedReelsIndex = 0;
+    setReelsIndexState(0);
+  }, [filterQuery, selectedTags]);
 
   useEffect(() => {
     if (hasLoadedViewModePref) return;
@@ -555,6 +627,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     const nextSeed = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     cachedExploreSeed = nextSeed;
     exploreSeedRef.current = nextSeed;
+    cachedReelsIndex = 0;
+    setReelsIndexState(0);
     setIsRefreshing(true);
     loadLiveMemes({ reset: true });
   }, [loadLiveMemes]);
@@ -1120,7 +1194,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         <Pressable
           onPress={() => setViewMode('reels')}
           style={styles.randomBtnWrap}
-          accessibilityLabel="Reels Görünümüne Geç"
+          accessibilityLabel="Akış Görünümüne Geç"
         >
           <View pointerEvents="none" style={styles.randomBtnShadow} />
           <View style={[styles.randomBtnFace, { backgroundColor: CARTOON_COLORS.cyan }]}>
@@ -1316,7 +1390,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           userRatingsMap={userRatingsMap}
           savedMemeIds={savedMemeIds}
           isAdmin={isAdmin}
-          isOverlayModalOpen={isOverlayModalOpen}
+          isOverlayModalOpen={isOverlayModalOpen || !isFocused}
           topInset={topInset}
           filterQuery={filterQuery}
           selectedTags={selectedTags}
@@ -1338,38 +1412,61 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           onOpenUserProfile={onOpenUserProfile}
           onAdminEdit={(m) => setAdminEditTarget(m)}
           onAdminDelete={(m) => setAdminDeleteTarget(m)}
+          initialIndex={reelsIndex}
+          onActiveIndexChange={handleReelsIndexChange}
         />
       ) : (
-        <FlatList
-          data={feedData}
-          keyExtractor={(item) => item.id}
-          renderItem={renderChunkItem}
-          ListHeaderComponent={listHeaderElement}
-          ListEmptyComponent={listEmptyElement}
-          ListFooterComponent={listFooterElement ?? undefined}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          initialNumToRender={2}
-          maxToRenderPerBatch={2}
-          windowSize={5}
-          updateCellsBatchingPeriod={50}
-          removeClippedSubviews={Platform.OS === 'android'}
-          onEndReached={() => {
-            if (!loadMoreError && filteredMemes.length > 0) {
-              loadMoreMemes();
+        <View style={styles.gridWrap}>
+          <FlatList
+            data={feedData}
+            keyExtractor={(item) => item.id}
+            renderItem={renderChunkItem}
+            ListEmptyComponent={listEmptyElement}
+            ListFooterComponent={listFooterElement ?? undefined}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingTop: gridHeaderHeight + 4 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            onScroll={handleGridScroll}
+            scrollEventThrottle={16}
+            initialNumToRender={2}
+            maxToRenderPerBatch={2}
+            windowSize={5}
+            updateCellsBatchingPeriod={50}
+            removeClippedSubviews={Platform.OS === 'android'}
+            onEndReached={() => {
+              if (!loadMoreError && filteredMemes.length > 0) {
+                loadMoreMemes();
+              }
+            }}
+            onEndReachedThreshold={0.8}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefreshing}
+                onRefresh={onRefresh}
+                progressViewOffset={gridHeaderHeight}
+                tintColor={CARTOON_COLORS.orange}
+                colors={[CARTOON_COLORS.orange]}
+              />
             }
-          }}
-          onEndReachedThreshold={0.8}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={onRefresh}
-              tintColor={CARTOON_COLORS.orange}
-              colors={[CARTOON_COLORS.orange]}
-            />
-          }
-        />
+          />
+          <Animated.View
+            style={[
+              styles.floatingGridHeader,
+              { transform: [{ translateY: gridHeaderTranslateY }] },
+            ]}
+            onLayout={(e) => {
+              const h = Math.ceil(e.nativeEvent.layout.height);
+              if (h > 0 && Math.abs(h - gridHeaderHeight) > 1) {
+                setGridHeaderHeight(h);
+              }
+            }}
+          >
+            {listHeaderElement}
+          </Animated.View>
+        </View>
       )}
 
       {/* Compact Cartoon Meme Detail Popup Modal */}
@@ -1526,6 +1623,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 4,
     paddingBottom: 120,
+  },
+  gridWrap: {
+    flex: 1,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  floatingGridHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    backgroundColor: '#FFFDF7',
+    paddingHorizontal: 14,
+    paddingTop: 4,
   },
   chunkRowWrap: {
     width: '100%',

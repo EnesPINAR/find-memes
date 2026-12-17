@@ -202,7 +202,7 @@ export const ExploreDetailModal: React.FC<ExploreDetailModalProps> = ({
                 showGloss={false}
                 style={[
                   styles.detailMediaCardWrap,
-                  !isVideoMeme(meme) ? { width: mediaWidth, alignSelf: 'center' } : null,
+                  { width: mediaWidth, alignSelf: 'center' },
                 ]}
                 contentStyle={[
                   styles.detailMediaCardInner,
