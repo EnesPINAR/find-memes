@@ -80,6 +80,11 @@ export function getBannerAdUnitId(): string {
   return ads?.TestIds?.BANNER || 'ca-app-pub-3940256099942544/6300978111';
 }
 
+export function getTestBannerAdUnitId(): string {
+  const ads = getAdsModule();
+  return ads?.TestIds?.BANNER || 'ca-app-pub-3940256099942544/6300978111';
+}
+
 export function getInterstitialAdUnitId(): string {
   const envUnit =
     Platform.OS === 'ios'

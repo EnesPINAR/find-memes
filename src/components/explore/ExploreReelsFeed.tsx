@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -42,8 +42,13 @@ import { PopularTagsBar } from '../cartoon/PopularTagsBar';
 import { MemeMediaCarousel } from '../cartoon/MemeMediaCarousel';
 import { StarRating } from '../StarRating';
 import { MemeSafetyMenu } from '../safety/MemeSafetyMenu';
+import { ReelsFeedAdSlide } from '../ads/ReelsFeedAdSlide';
 import { blockUsername, hideMemeId } from '../../services/moderationStore';
 import { MemeItem } from '../../types/meme';
+
+type ReelsFeedEntry =
+  | { type: 'meme'; key: string; meme: MemeItem }
+  | { type: 'ad'; key: string; adSlot: number };
 
 const STAR_SVG_PATH =
   'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z';
@@ -551,15 +556,66 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
     width: windowWidth,
     height: windowHeight,
   });
+  const reelsEntries = useMemo<ReelsFeedEntry[]>(() => {
+    const list: ReelsFeedEntry[] = [];
+    for (let i = 0; i < memes.length; i += 1) {
+      const m = memes[i];
+      list.push({ type: 'meme', key: m.id, meme: m });
+      if ((i + 1) % 3 === 0) {
+        const adSlot = Math.floor((i + 1) / 3);
+        list.push({ type: 'ad', key: `reels-ad-${adSlot}`, adSlot });
+      }
+    }
+    return list;
+  }, [memes]);
+
   const safeInitialIndex = Math.max(
     0,
-    Math.min(initialIndex, Math.max(0, memes.length - 1))
+    Math.min(initialIndex, Math.max(0, reelsEntries.length - 1))
   );
+  const mountedInitialIndexRef = useRef(safeInitialIndex);
   const [activeIndex, setActiveIndex] = useState(safeInitialIndex);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [filterDrawerRendered, setFilterDrawerRendered] = useState(false);
   const [safetyTarget, setSafetyTarget] = useState<MemeItem | null>(null);
+  const filterDrawerAnim = useRef(new Animated.Value(0)).current;
 
-  const flatListRef = useRef<FlatList<MemeItem>>(null);
+  const openFilterDrawer = useCallback(() => {
+    setFilterDrawerOpen(true);
+    setFilterDrawerRendered(true);
+    filterDrawerAnim.stopAnimation();
+    Animated.timing(filterDrawerAnim, {
+      toValue: 1,
+      duration: 300,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [filterDrawerAnim]);
+
+  const closeFilterDrawer = useCallback(() => {
+    setFilterDrawerOpen(false);
+    filterDrawerAnim.stopAnimation();
+    Animated.timing(filterDrawerAnim, {
+      toValue: 0,
+      duration: 260,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setFilterDrawerRendered(false);
+      }
+    });
+  }, [filterDrawerAnim]);
+
+  const toggleFilterDrawer = useCallback(() => {
+    if (filterDrawerOpen) {
+      closeFilterDrawer();
+    } else {
+      openFilterDrawer();
+    }
+  }, [filterDrawerOpen, openFilterDrawer, closeFilterDrawer]);
+
+  const flatListRef = useRef<FlatList<ReelsFeedEntry>>(null);
   const onActiveIndexChangeRef = useRef(onActiveIndexChange);
   onActiveIndexChangeRef.current = onActiveIndexChange;
   const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 60 });
@@ -589,13 +645,17 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
   const isNarrow = feedWidth < 360;
 
   const handleRandomScroll = useCallback(() => {
-    if (memes.length <= 1) return;
-    let nextIdx = Math.floor(Math.random() * memes.length);
-    if (nextIdx === activeIndex) {
-      nextIdx = (activeIndex + 1) % memes.length;
+    const memeIndices: number[] = [];
+    for (let i = 0; i < reelsEntries.length; i += 1) {
+      if (reelsEntries[i].type === 'meme') {
+        memeIndices.push(i);
+      }
     }
+    if (memeIndices.length <= 1) return;
+    const pool = memeIndices.filter((idx) => idx !== activeIndex);
+    const nextIdx = pool[Math.floor(Math.random() * pool.length)] ?? memeIndices[0];
     flatListRef.current?.scrollToIndex({ index: nextIdx, animated: true });
-  }, [memes.length, activeIndex]);
+  }, [reelsEntries, activeIndex]);
 
   const handleHideTarget = useCallback(async () => {
     if (!safetyTarget) return;
@@ -629,7 +689,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
   }, [safetyTarget]);
 
   const getItemLayout = useCallback(
-    (_: ArrayLike<MemeItem> | null | undefined, index: number) => ({
+    (_: ArrayLike<ReelsFeedEntry> | null | undefined, index: number) => ({
       length: feedHeight,
       offset: feedHeight * index,
       index,
@@ -638,30 +698,36 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
   );
 
   const renderSlide = useCallback(
-    ({ item, index }: { item: MemeItem; index: number }) => (
-      <ExploreReelsSlide
-        meme={item}
-        slideWidth={feedWidth}
-        slideHeight={feedHeight}
-        topInset={topInset}
-        isActive={index === activeIndex}
-        isOverlayModalOpen={isOverlayModalOpen || Boolean(safetyTarget)}
-        avgRating={ratingsMap[item.id] ?? item.rating ?? 0}
-        userRating={userRatingsMap[item.id] ?? (item as any).userRating ?? 0}
-        isSaved={savedMemeIds.includes(item.id)}
-        isAdmin={isAdmin}
-        isNarrow={isNarrow}
-        onRate={onRate}
-        onToggleSave={onToggleSave}
-        onShare={onShare}
-        onToggleTag={onToggleTag}
-        onOpenTagSuggest={onOpenTagSuggest}
-        onOpenSafetyMenu={setSafetyTarget}
-        onOpenUserProfile={onOpenUserProfile}
-        onAdminEdit={onAdminEdit}
-        onAdminDelete={onAdminDelete}
-      />
-    ),
+    ({ item, index }: { item: ReelsFeedEntry; index: number }) => {
+      if (item.type === 'ad') {
+        return <ReelsFeedAdSlide slideWidth={feedWidth} slideHeight={feedHeight} />;
+      }
+      const meme = item.meme;
+      return (
+        <ExploreReelsSlide
+          meme={meme}
+          slideWidth={feedWidth}
+          slideHeight={feedHeight}
+          topInset={topInset}
+          isActive={index === activeIndex}
+          isOverlayModalOpen={isOverlayModalOpen || Boolean(safetyTarget)}
+          avgRating={ratingsMap[meme.id] ?? meme.rating ?? 0}
+          userRating={userRatingsMap[meme.id] ?? (meme as any).userRating ?? 0}
+          isSaved={savedMemeIds.includes(meme.id)}
+          isAdmin={isAdmin}
+          isNarrow={isNarrow}
+          onRate={onRate}
+          onToggleSave={onToggleSave}
+          onShare={onShare}
+          onToggleTag={onToggleTag}
+          onOpenTagSuggest={onOpenTagSuggest}
+          onOpenSafetyMenu={setSafetyTarget}
+          onOpenUserProfile={onOpenUserProfile}
+          onAdminEdit={onAdminEdit}
+          onAdminDelete={onAdminDelete}
+        />
+      );
+    },
     [
       feedWidth,
       feedHeight,
@@ -699,7 +765,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
           </Pressable>
 
           <Pressable
-            onPress={() => setFilterDrawerOpen((prev) => !prev)}
+            onPress={toggleFilterDrawer}
             style={styles.filterPillBtn}
           >
             <Search size={15} color="#000000" strokeWidth={2.6} />
@@ -738,8 +804,29 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
           </Pressable>
         </View>
 
-        {filterDrawerOpen && (
-          <View style={styles.filterDrawer}>
+        {filterDrawerRendered && (
+          <Animated.View
+            style={[
+              styles.filterDrawer,
+              {
+                opacity: filterDrawerAnim,
+                transform: [
+                  {
+                    translateY: filterDrawerAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-16, 0],
+                    }),
+                  },
+                  {
+                    scale: filterDrawerAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.97, 1],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
             <CartoonSearchInput
               compact
               value={filterQuery}
@@ -747,7 +834,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
               placeholder="Meme veya etiket ara..."
               returnKeyType="search"
               onSubmitEditing={() => {
-                setFilterDrawerOpen(false);
+                closeFilterDrawer();
                 onSubmitSearch();
               }}
               rightElement={
@@ -762,7 +849,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
                   )}
                   <Pressable
                     onPress={() => {
-                      setFilterDrawerOpen(false);
+                      closeFilterDrawer();
                       onSubmitSearch();
                     }}
                     style={styles.drawerSearchBtn}
@@ -781,7 +868,7 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
               badgeHeight={34}
               style={{ marginTop: 8 }}
             />
-          </View>
+          </Animated.View>
         )}
       </View>
 
@@ -841,20 +928,25 @@ export const ExploreReelsFeed: React.FC<ExploreReelsFeedProps> = ({
       ) : (
         <FlatList
           ref={flatListRef}
-          data={memes}
-          keyExtractor={(item) => item.id}
+          data={reelsEntries}
+          keyExtractor={(item) => item.key}
           renderItem={renderSlide}
           disableIntervalMomentum
           snapToInterval={feedHeight}
           snapToAlignment="start"
           decelerationRate="fast"
           showsVerticalScrollIndicator={false}
+          scrollsToTop={false}
           getItemLayout={getItemLayout}
-          initialScrollIndex={safeInitialIndex > 0 ? safeInitialIndex : undefined}
+          initialScrollIndex={
+            mountedInitialIndexRef.current > 0
+              ? mountedInitialIndexRef.current
+              : undefined
+          }
           onScrollToIndexFailed={(info) => {
             setTimeout(() => {
               flatListRef.current?.scrollToIndex({
-                index: Math.min(info.index, Math.max(0, memes.length - 1)),
+                index: Math.min(info.index, Math.max(0, reelsEntries.length - 1)),
                 animated: false,
               });
             }, 50);

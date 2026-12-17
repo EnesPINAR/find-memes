@@ -238,6 +238,25 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const gridHeaderTranslateY = useRef(new Animated.Value(0)).current;
   const gridHeaderVisibleRef = useRef(true);
   const lastGridScrollYRef = useRef(0);
+  const feedTransitionAnim = useRef(new Animated.Value(1)).current;
+  const pendingFadeInRef = useRef(false);
+
+  const runTagFilterTransition = useCallback(
+    (applyChange: () => void) => {
+      feedTransitionAnim.stopAnimation();
+      Animated.timing(feedTransitionAnim, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (!finished) return;
+        pendingFadeInRef.current = true;
+        applyChange();
+      });
+    },
+    [feedTransitionAnim]
+  );
 
   const animateGridHeader = useCallback(
     (show: boolean) => {
@@ -617,6 +636,20 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     loadLiveMemes({ reset: true, tags: tagsParam });
   }, [tagsParam, loadLiveMemes]);
 
+  useEffect(() => {
+    if (pendingFadeInRef.current && !isLoading) {
+      pendingFadeInRef.current = false;
+      requestAnimationFrame(() => {
+        Animated.timing(feedTransitionAnim, {
+          toValue: 1,
+          duration: 320,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start();
+      });
+    }
+  }, [tagsParam, isLoading, memes, feedTransitionAnim]);
+
   useFocusEffect(
     useCallback(() => {
       loadLiveMemes();
@@ -904,14 +937,31 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   const handleToggleTagFilter = (tag: string) => {
-    setSelectedTags((prev) => {
-      const exists = prev.some((t) => t.toLowerCase() === tag.toLowerCase());
-      if (exists) {
-        return prev.filter((t) => t.toLowerCase() !== tag.toLowerCase());
+    const exists = selectedTags.some((t) => t.toLowerCase() === tag.toLowerCase());
+    const nextTags = exists
+      ? selectedTags.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+      : [...selectedTags, tag];
+
+    runTagFilterTransition(() => {
+      if (nextTags.length === 0 && cachedExploreMemes.length > 0) {
+        setMemes(cachedExploreMemes);
+        setIsLoading(false);
+      } else if (nextTags.length > 0) {
+        setIsLoading(true);
       }
-      return [...prev, tag];
+      setSelectedTags(nextTags);
     });
   };
+
+  const handleClearTags = useCallback(() => {
+    runTagFilterTransition(() => {
+      if (cachedExploreMemes.length > 0) {
+        setMemes(cachedExploreMemes);
+        setIsLoading(false);
+      }
+      setSelectedTags([]);
+    });
+  }, [runTagFilterTransition]);
 
   const handleShareMeme = async (memeToShare: MemeItem | null = activeMeme) => {
     if (!memeToShare) return;
@@ -1220,7 +1270,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       <PopularTagsBar
         limit={20}
         selectedTags={selectedTags}
-        onClearSelected={() => setSelectedTags([])}
+        onClearSelected={handleClearTags}
         onPressTag={handleToggleTagFilter}
         extraTags={fallbackTagsByFrequency}
         badgeHeight={38}
@@ -1374,84 +1424,114 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       ]}
     >
       {viewMode === 'reels' ? (
-        <ExploreReelsFeed
-          memes={filteredMemes}
-          isLoading={isLoading}
-          isRefreshing={isRefreshing}
-          isLoadingMore={isLoadingMore}
-          loadError={loadError}
-          onRefresh={onRefresh}
-          onLoadMore={loadMoreMemes}
-          onRetry={() => {
-            setIsLoading(true);
-            loadLiveMemes();
+        <Animated.View
+          style={{
+            flex: 1,
+            opacity: feedTransitionAnim,
+            transform: [
+              {
+                translateY: feedTransitionAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [24, 0],
+                }),
+              },
+            ],
           }}
-          ratingsMap={ratingsMap}
-          userRatingsMap={userRatingsMap}
-          savedMemeIds={savedMemeIds}
-          isAdmin={isAdmin}
-          isOverlayModalOpen={isOverlayModalOpen || !isFocused}
-          topInset={topInset}
-          filterQuery={filterQuery}
-          selectedTags={selectedTags}
-          fallbackTags={fallbackTagsByFrequency}
-          onChangeFilterQuery={setFilterQuery}
-          onSubmitSearch={handleSearchSubmit}
-          onToggleTag={handleToggleTagFilter}
-          onClearTags={() => setSelectedTags([])}
-          onBackToHome={onBackToHome}
-          onSwitchToGrid={() => setViewMode('grid')}
-          onOpenAddMeme={() =>
-            onOpenAddMeme(selectedTags[0] || filterQuery || '')
-          }
-          onRate={handleRateMeme}
-          onToggleSave={(id) => onToggleSaveMeme && onToggleSaveMeme(id)}
-          onShare={handleShareMeme}
-          onOpenReport={handleOpenReportModal}
-          onOpenTagSuggest={handleOpenTagSuggestModal}
-          onOpenUserProfile={onOpenUserProfile}
-          onAdminEdit={(m) => setAdminEditTarget(m)}
-          onAdminDelete={(m) => setAdminDeleteTarget(m)}
-          initialIndex={reelsIndex}
-          onActiveIndexChange={handleReelsIndexChange}
-        />
+        >
+          <ExploreReelsFeed
+            memes={filteredMemes}
+            isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            isLoadingMore={isLoadingMore}
+            loadError={loadError}
+            onRefresh={onRefresh}
+            onLoadMore={loadMoreMemes}
+            onRetry={() => {
+              setIsLoading(true);
+              loadLiveMemes();
+            }}
+            ratingsMap={ratingsMap}
+            userRatingsMap={userRatingsMap}
+            savedMemeIds={savedMemeIds}
+            isAdmin={isAdmin}
+            isOverlayModalOpen={isOverlayModalOpen || !isFocused}
+            topInset={topInset}
+            filterQuery={filterQuery}
+            selectedTags={selectedTags}
+            fallbackTags={fallbackTagsByFrequency}
+            onChangeFilterQuery={setFilterQuery}
+            onSubmitSearch={handleSearchSubmit}
+            onToggleTag={handleToggleTagFilter}
+            onClearTags={handleClearTags}
+            onBackToHome={onBackToHome}
+            onSwitchToGrid={() => setViewMode('grid')}
+            onOpenAddMeme={() =>
+              onOpenAddMeme(selectedTags[0] || filterQuery || '')
+            }
+            onRate={handleRateMeme}
+            onToggleSave={(id) => onToggleSaveMeme && onToggleSaveMeme(id)}
+            onShare={handleShareMeme}
+            onOpenReport={handleOpenReportModal}
+            onOpenTagSuggest={handleOpenTagSuggestModal}
+            onOpenUserProfile={onOpenUserProfile}
+            onAdminEdit={(m) => setAdminEditTarget(m)}
+            onAdminDelete={(m) => setAdminDeleteTarget(m)}
+            initialIndex={reelsIndex}
+            onActiveIndexChange={handleReelsIndexChange}
+          />
+        </Animated.View>
       ) : (
         <View style={styles.gridWrap}>
-          <FlatList
-            data={feedData}
-            keyExtractor={(item) => item.id}
-            renderItem={renderChunkItem}
-            ListEmptyComponent={listEmptyElement}
-            ListFooterComponent={listFooterElement ?? undefined}
-            contentContainerStyle={[
-              styles.scrollContent,
-              { paddingTop: gridHeaderHeight + 4 },
-            ]}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            onScroll={handleGridScroll}
-            scrollEventThrottle={16}
-            initialNumToRender={2}
-            maxToRenderPerBatch={2}
-            windowSize={5}
-            updateCellsBatchingPeriod={50}
-            removeClippedSubviews={Platform.OS === 'android'}
-            onEndReached={() => {
-              if (!loadMoreError && filteredMemes.length > 0) {
-                loadMoreMemes();
-              }
+          <Animated.View
+            style={{
+              flex: 1,
+              opacity: feedTransitionAnim,
+              transform: [
+                {
+                  translateY: feedTransitionAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [24, 0],
+                  }),
+                },
+              ],
             }}
-            onEndReachedThreshold={0.8}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={onRefresh}
-                progressViewOffset={gridHeaderHeight}
-                tintColor={CARTOON_COLORS.orange}
-                colors={[CARTOON_COLORS.orange]}
-              />
-            }
-          />
+          >
+            <FlatList
+              data={feedData}
+              keyExtractor={(item) => item.id}
+              renderItem={renderChunkItem}
+              ListEmptyComponent={listEmptyElement}
+              ListFooterComponent={listFooterElement ?? undefined}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingTop: gridHeaderHeight + 4 },
+              ]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              onScroll={handleGridScroll}
+              scrollEventThrottle={16}
+              initialNumToRender={2}
+              maxToRenderPerBatch={2}
+              windowSize={5}
+              updateCellsBatchingPeriod={50}
+              removeClippedSubviews={Platform.OS === 'android'}
+              onEndReached={() => {
+                if (!loadMoreError && filteredMemes.length > 0) {
+                  loadMoreMemes();
+                }
+              }}
+              onEndReachedThreshold={0.8}
+              refreshControl={
+                <RefreshControl
+                  refreshing={isRefreshing}
+                  onRefresh={onRefresh}
+                  progressViewOffset={gridHeaderHeight}
+                  tintColor={CARTOON_COLORS.orange}
+                  colors={[CARTOON_COLORS.orange]}
+                />
+              }
+            />
+          </Animated.View>
           <Animated.View
             style={[
               styles.floatingGridHeader,
